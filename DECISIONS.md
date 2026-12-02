@@ -1024,3 +1024,14 @@ Referenced from `CLAUDE.md` — Claude Code must know and maintain this log.
 | **Reasoning** | Owner request: tab and top bar should show the same mark. One file for both keeps them the same. |
 | **Rejected alternatives** | (A) the SVG inline in the template: a second copy of the drawing; (B) keeping the dot: owner rejected it. |
 | **Status** | **FINAL** |
+
+### D-088: Surnames are shortened first come, first served; the full names are kept only as keyed fingerprints (TENTATIVE)
+
+| | |
+|---|---|
+| **Date** | 2026-12-02 |
+| **Decision** | REQ-015, built together with REQ-012 (D-082). A named speaker "<first part> <surname>" is stored as "<first part> <prefix>." with the shortest prefix of the surname whose short form no other person holds yet; who came first keeps the shorter form, and a person keeps their form for good. Table `short_names` stores per person HMAC-SHA256 (key `REDACT_KEY` from `.env`) of the normalized full name and of the surname, the short form and `created_at`; nothing stores the name in clear text. The import shortens speaker labels and, by fingerprinting word runs, known full names and surnames in title, summary and transcript before the content hash, so verification and the deletion at Plaud see the stored text (D-003). Claude's writes are shortened after the glossary (D-062). The cleanup of stored data assigns short forms in the order of first appearance and rewrites task history instead of logging the renames, unlike `people_admin.rename_person` (D-034), whose log note would keep the old name. |
+| **In plain words** | "Anna Becker" is stored as "Anna B.". A second Anna B. becomes "Anna Br.". The database never holds the full name. |
+| **Reasoning** | Owner request, with the rule given by the owner. A stable short form needs a memory of who is who; a keyed fingerprint gives that memory without the name, and without the key a leaked database cannot be tested against a list of guesses. Shortening before the hash keeps the import's safety checks unchanged. |
+| **Rejected alternatives** | (A) recomputing the shortest unique forms from all names each time: the full names would have to be stored, and a newcomer would change the forms of people already stored; (B) an unkeyed hash: a guess like "Anna Becker" could be confirmed against the database; (C) a list of names in `.env` like D-082: it would grow with every new speaker and need the terminal each time; (D) shortening only when shown: the names stay in the database; (E) `rename_person` for the cleanup: its task log keeps "'Anna Becker' renamed to 'Anna B.'". |
+| **Status** | **TENTATIVE** (FINAL when REQ-015 is approved) |
