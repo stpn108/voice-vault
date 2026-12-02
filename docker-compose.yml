@@ -82,6 +82,9 @@ services:
       ANALYSIS_LOOKBACK_DAYS: ${ANALYSIS_LOOKBACK_DAYS:-7}
       ANALYSIS_MAX_RECORDINGS: ${ANALYSIS_MAX_RECORDINGS:-5}
       ANALYSIS_MAX_REQUESTS: ${ANALYSIS_MAX_REQUESTS:-40}
+      # Company name and surnames kept out of the database (REQ-012, REQ-015): import and analysis.
+      REDACT_TERMS: ${REDACT_TERMS:-}
+      REDACT_KEY: ${REDACT_KEY:-}
     healthcheck:
       test: ["CMD", "python", "healthcheck.py"]
       interval: 30s
@@ -116,6 +119,9 @@ services:
       UI_LANG: ${UI_LANG:-de}
       UI_ALLOWED_HOSTS: ${UI_ALLOWED_HOSTS:-}
       UI_SECRET: ${UI_SECRET:-}
+      # What the owner types and the cleanup page (REQ-012, REQ-015).
+      REDACT_TERMS: ${REDACT_TERMS:-}
+      REDACT_KEY: ${REDACT_KEY:-}
       # Host log files next to stdout (D-070); redeploy.sh creates the directory.
       LOG_DIR: /var/log/app
       SERVICE_NAME: web

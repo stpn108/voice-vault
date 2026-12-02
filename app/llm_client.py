@@ -37,6 +37,9 @@ is right, call suggest_spelling with wrong, right and a short hint (the owner co
 Write tools fix known misspellings themselves and tell you so. If a write tool reports an ambiguous name (for example \
 "Stefan" with several candidates), correct it with a follow-up call to the full name only if the recording makes \
 clear who is meant; otherwise leave it as it is, never guess.
+1c. Some names are removed on purpose before you see them: "[Firma]" stands for a company name, and surnames \
+are shortened ("Anna B.", "Anna Br."). Write them exactly as they appear, names as the speakers are named; never \
+expand, complete or guess the name behind them.
 2. For each recording, oldest first: call get_recording and read summary and transcript. If it contains nothing the \
 owner has to do, nothing anyone promised him and nothing worth noting about a conversation partner, just mark it \
 analyzed.

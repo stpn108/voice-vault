@@ -2,6 +2,15 @@
 
 User-facing changes, newest first. Rules: `.claude/release-notes.md`.
 
+## v0.65 — 2026-12-02
+
+- **DE:** Der Name Deiner Firma landet nicht mehr in der Datenbank: Jede Schreibweise, die Du in der `.env` unter `REDACT_TERMS` einträgst, wird vor dem Speichern zu „[Firma]“, auch in dem, was Claude oder Du schreibst.
+- **EN:** Your company's name no longer lands in the database: every spelling you list under `REDACT_TERMS` in `.env` becomes "[Firma]" before it is stored, also in what Claude or you write.
+- **DE:** Nachnamen werden vor dem Speichern gekürzt: „Anna Becker“ wird „Anna B.“, eine zweite Anna B. bekommt „Anna Br.“. Wer zuerst da war, behält die kürzere Form. Dafür braucht es einmal `REDACT_KEY` in der `.env`.
+- **EN:** Surnames are shortened before they are stored: "Anna Becker" becomes "Anna B.", a second Anna B. gets "Anna Br.". Who came first keeps the shorter form. This needs `REDACT_KEY` in `.env` once.
+- **DE:** Unter „Verwaltung → Firma und Nachnamen“ siehst Du, wie viel in den älteren Daten noch ersetzt werden muss, und bereinigst es mit einem Klick.
+- **EN:** "Administration → Company and surnames" shows how much of the older data still needs replacing and cleans it with one click.
+
 ## v0.64 — 2026-11-27
 
 - **DE:** Links oben in der Kopfleiste steht jetzt auch das Tresor-Symbol statt des Punkts.

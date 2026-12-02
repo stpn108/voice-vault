@@ -474,6 +474,36 @@ SPELLED = {
 }
 
 
+# Text and name arguments of the write tools that are redacted before they are saved (REQ-012, REQ-015): the
+# company name before the glossary, then both again after it, so a glossary entry cannot bring a name back.
+TEXT, NAME = "text", "name"
+_TASK_FIELDS = {"title": TEXT, "detail": TEXT, "note": TEXT, "topic": TEXT, "people": NAME}
+REDACTED = {
+    "add_todo": _TASK_FIELDS, "update_todo": _TASK_FIELDS,
+    "add_topic_note": {"topic": TEXT, "note": TEXT}, "save_digest": {"body": TEXT},
+    "update_person": {"name": NAME, "role": TEXT, "current_work": TEXT, "next_points": TEXT, "agreements": TEXT},
+    "set_person_topic": {"name": NAME, "topic": TEXT, "note": TEXT},
+    "suggest_spelling": {"wrong": TEXT, "right": TEXT, "hint": TEXT},
+}
+
+
+def redact(redactor, name: str, arguments: dict, surnames: bool) -> dict:
+    """The arguments with the company name replaced, or (`surnames`) with that and known names shortened."""
+    fields = REDACTED.get(name)
+    if not fields or not redactor.active:
+        return arguments
+    redacted = dict(arguments)
+    # Names first, so the texts of the same call know a person named there for the first time.
+    for field, kind in sorted(fields.items(), key=lambda pair: pair[1] != NAME):
+        change = (redactor.name if kind == NAME else redactor.text) if surnames else redactor.company
+        value = redacted.get(field)
+        if isinstance(value, list):
+            redacted[field] = [change(v) if isinstance(v, str) else v for v in value]
+        elif isinstance(value, str):
+            redacted[field] = change(value)
+    return redacted
+
+
 def apply_glossary(session, name: str, arguments: dict):
     """(arguments with corrected spellings, Fixer or None)."""
     fields = SPELLED.get(name)

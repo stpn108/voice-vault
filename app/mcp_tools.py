@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 import mcp_todo_tools
 import recording_service as svc
+import redaction
 from mcp_args import ToolArgumentError, bool_arg, int_arg, str_arg, text_result
 from utils import LOCAL_TZ, as_utc
 
@@ -166,7 +167,8 @@ HANDLERS = {"list_recordings": list_recordings_tool, "get_recording": get_record
 TOOLS = TOOLS + mcp_todo_tools.TOOLS
 
 
-def call_tool(session: Session, name: str, arguments: object, now: dt.datetime, stability_minutes: int) -> dict:
+def call_tool(session: Session, name: str, arguments: object, now: dt.datetime, stability_minutes: int,
+              privacy: redaction.Settings = redaction.Settings()) -> dict:
     handler = HANDLERS.get(name)
     if handler is None:
         raise ToolArgumentError(f"unknown tool '{name}'")
@@ -177,7 +179,10 @@ def call_tool(session: Session, name: str, arguments: object, now: dt.datetime, 
     unknown = set(arguments) - set(next(tool for tool in TOOLS if tool["name"] == name)["inputSchema"]["properties"])
     if unknown:
         raise ToolArgumentError(f"unknown argument(s): {', '.join(sorted(unknown))}")
+    redactor = redaction.Redactor(session, privacy)
+    arguments = mcp_todo_tools.redact(redactor, name, arguments, surnames=False)
     arguments, fixer = mcp_todo_tools.apply_glossary(session, name, arguments)
+    arguments = mcp_todo_tools.redact(redactor, name, arguments, surnames=True)
     result = handler(session, arguments, now, stability_minutes)
     note = fixer.report() if fixer else ""
     if note and not result.get("isError"):

@@ -337,6 +337,19 @@ class LlmTrace(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class ShortName(Base):
+    """A person's short name (REQ-015, D-088). The full name and the surname are kept only as HMAC fingerprints
+    (key REDACT_KEY), never in clear text; the first person keeps the shortest form."""
+    __tablename__ = "short_names"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name_fp: Mapped[str] = mapped_column(String(64), unique=True)
+    surname_fp: Mapped[str] = mapped_column(String(64), index=True)
+    short_name: Mapped[str] = mapped_column(String(255), unique=True)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class PlaudSession(Base):
     """The one current Plaud token pair (single row, id=1). Secret: never log or export."""
     __tablename__ = "plaud_sessions"

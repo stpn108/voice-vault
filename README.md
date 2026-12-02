@@ -121,6 +121,23 @@ SELECT date(started_at), status, count(*) FROM analysis_runs GROUP BY 1, 2 ORDER
 SELECT date(ts_utc), sum(input_tokens), sum(cache_read_tokens), sum(output_tokens) FROM llm_traces GROUP BY 1 ORDER BY 1 DESC;
 ```
 
+## Company name and surnames (REQ-012, REQ-015, D-082, D-088, D-089)
+
+Two settings in `.env`, read by `app` and `web`; restart both after a change (`docker compose up -d app web`):
+
+- `REDACT_TERMS`: the company's names, separated by `;`. Every spelling (case, `ö`/`oe`/`o`, hyphens or none, a
+  trailing `s`, `M.T.B.` for a short entry in capitals) is stored as `[Firma]`: at the import before the content
+  hash, in everything Claude writes and in everything typed in the UI. Misheard forms are added as further entries.
+- `REDACT_KEY`: at least 32 characters (`openssl rand -hex 32`), set once. Named speakers are stored with a short
+  surname ("Anna Becker" → "Anna B."; a later "Anna Braun" → "Anna Br."), and known surnames are shortened in the
+  texts too. Table `short_names` keeps only HMAC fingerprints, so it shows no name and confirms no guess without the
+  key. A changed key makes everyone a new person with a new short form.
+
+Plaud keeps the full text until the recording is deleted there; people who never were a named speaker are not
+known and keep their surnames in the text. Data stored before is cleaned once under "Verwaltung → Firma und
+Nachnamen" (`/admin/redact`): the page counts first and changes nothing until its button is pressed. Backups keep
+the old text until they age out (`BACKUP_RETENTION_DAYS`).
+
 ## Operations
 
 ```bash

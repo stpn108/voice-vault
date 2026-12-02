@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}{{ t("ui_redact") }}{% endblock %}
+{% block crumbs %}
+<nav class="crumbs" aria-label="breadcrumb"><a href="/admin">{{ t("ui_nav_admin") }}</a><span class="sep">/</span><span aria-current="page">{{ t("ui_redact") }}</span></nav>
+{% endblock %}
+{% block content %}
+{# Cleaning the data stored before REQ-012 and REQ-015 were switched on (D-089). The numbers come from a run that
+   was rolled back; only the button below changes anything. #}
+<div class="card">
+<h1 style="margin-bottom:.6rem">{{ t("ui_redact_title") }}</h1>
+{% if done %}<p class="notice">{{ t("ui_redact_done") }}</p>{% endif %}
+{% if not terms and not key %}
+<p>{{ t("ui_redact_inactive") }}</p>
+{% else %}
+<p class="muted">{{ t("ui_redact_status", terms=terms, surnames=t("ui_redact_on") if key else t("ui_redact_off")) }}</p>
+{% if total %}
+<p>{{ t("ui_redact_text") }}</p>
+<ul>
+  {% for label, count in counts.items() if count %}<li>{{ t("ui_redact_" ~ label, count=count) }}</li>{% endfor %}
+</ul>
+<p class="notice">{{ t("ui_redact_final") }}</p>
+<form method="post" action="/admin/redact">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="actions">
+    <button class="danger" type="submit">{{ t("ui_redact_confirm") }}</button>
+    <a class="btn" href="/admin">{{ t("ui_cancel") }}</a>
+  </div>
+</form>
+{% else %}
+<p>{{ t("ui_redact_nothing") }}</p>
+{% endif %}
+{% endif %}
+</div>
+{% endblock %}

@@ -25,6 +25,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 import mcp_tools
+import redaction
 from access_log import AccessLogMiddleware
 from config import Config, ConfigError, host_name, load_config
 from database import engine, migrate_schema
@@ -125,7 +126,8 @@ def handle_message(message: object, session_factory: Callable[[], Session], cfg:
             return _error(request_id, INVALID_PARAMS, "tool name is required")
         try:
             with session_factory() as session:
-                result = mcp_tools.call_tool(session, name, params.get("arguments"), now_utc(), cfg.stability_minutes)
+                result = mcp_tools.call_tool(session, name, params.get("arguments"), now_utc(), cfg.stability_minutes,
+                                             redaction.settings(cfg))
         except mcp_tools.ToolArgumentError as exc:
             log.info("MCP tool call rejected tool=%s reason=%s", printable(name), printable(exc, 200))
             return _error(request_id, INVALID_PARAMS, str(exc))

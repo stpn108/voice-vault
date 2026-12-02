@@ -13,6 +13,7 @@ from typing import Callable
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+import redaction
 from database import Recording, Segment
 from plaud_client import MIN_PLAUSIBLE_START_MS, PlaudAuthError, PlaudClient, PlaudError, PlaudRecording
 from utils import now_utc, from_epoch_ms
@@ -159,7 +160,7 @@ def verify_import(session: Session, plaud_id: str, expected_hash: str, expected_
 
 def import_recording(session: Session, client: PlaudClient, item: PlaudRecording,
                      now: dt.datetime, stats: ImportStats, min_named_percent: int = 0,
-                     naming_wait_days: int = 7) -> None:
+                     naming_wait_days: int = 7, privacy: redaction.Settings = redaction.Settings()) -> None:
     if is_secret(item.title):
         # Marked secret by the owner: not downloaded, not stored, and therefore never deleted at Plaud.
         _note_secret(stats, item, item.start_ms)
@@ -231,8 +232,16 @@ def import_recording(session: Session, client: PlaudClient, item: PlaudRecording
         log.warning("Speaker naming time is over, importing anyway plaud_id=%s named=%d of %d",
                     item.plaud_id, named, total)
 
+    # The company name and surnames are replaced before anything is stored or hashed (REQ-012, REQ-015): the
+    # read-back and the deletion at Plaud work on the stored text. Speakers first, so the texts know them.
+    redactor = redaction.Redactor(session, privacy)
+    for seg in segments:
+        seg["speaker"] = redactor.name(seg["speaker"])[:255]
+    for seg in segments:
+        seg["text"] = redactor.text(seg["text"])
+    summary = redactor.text(summary)
+    title = redactor.text(detail.title or item.title)
     content_hash = compute_content_hash(summary, segments)
-    title = detail.title or item.title
 
     if existing is None:
         rec = Recording(
@@ -283,7 +292,7 @@ def _replace_segments(session: Session, recording_id: int, segments: list[dict])
 
 def run_import(session_factory: Callable[[], Session], client: PlaudClient,
                now_fn: Callable[[], dt.datetime] = now_utc, min_named_percent: int = 0,
-               naming_wait_days: int = 7) -> ImportStats:
+               naming_wait_days: int = 7, privacy: redaction.Settings = redaction.Settings()) -> ImportStats:
     """Import every recording still at Plaud. A PlaudAuthError aborts the run."""
     stats = ImportStats()
     items = client.list_recordings()
@@ -293,7 +302,7 @@ def run_import(session_factory: Callable[[], Session], client: PlaudClient,
     for item in items:
         with session_factory() as session:
             try:
-                import_recording(session, client, item, now_fn(), stats, min_named_percent, naming_wait_days)
+                import_recording(session, client, item, now_fn(), stats, min_named_percent, naming_wait_days, privacy)
             except PlaudAuthError:
                 raise
             except PlaudError as exc:

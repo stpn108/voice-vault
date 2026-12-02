@@ -54,6 +54,24 @@ def _effort() -> str:
     return value
 
 
+def _redact_terms() -> tuple:
+    """The company's names (REQ-012), separated by ";". An entry too short to be a name stops the start; the
+    error names its position, never its text."""
+    terms = tuple(" ".join(t.split()) for t in (os.getenv("REDACT_TERMS") or "").split(";") if t.strip())
+    for position, term in enumerate(terms, 1):
+        if len(term) < 2:
+            raise ConfigError(f"REDACT_TERMS entry {position} must have at least 2 characters")
+    return terms
+
+
+def _redact_key() -> str:
+    """Key of the name fingerprints (REQ-015). A short key would make the fingerprints guessable."""
+    value = os.getenv("REDACT_KEY", "").strip()
+    if value and len(value) < 32:
+        raise ConfigError("REDACT_KEY must have at least 32 characters, e.g. from: openssl rand -hex 32")
+    return value
+
+
 def _hosts(name: str) -> tuple:
     return tuple(h for h in (host_name(v) for v in _csv(name)) if h)
 
@@ -96,6 +114,8 @@ class Config:
     analysis_lookback_days: int
     analysis_max_recordings: int
     analysis_max_requests: int
+    redact_terms: tuple = ()
+    redact_key: str = ""
 
 
 def load_config() -> Config:
@@ -136,4 +156,6 @@ def load_config() -> Config:
         analysis_lookback_days=_int("ANALYSIS_LOOKBACK_DAYS", 7, 1),
         analysis_max_recordings=_int("ANALYSIS_MAX_RECORDINGS", 5, 1, 20),
         analysis_max_requests=_int("ANALYSIS_MAX_REQUESTS", 40, 1, 200),
+        redact_terms=_redact_terms(),
+        redact_key=_redact_key(),
     )

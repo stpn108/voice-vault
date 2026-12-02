@@ -10,6 +10,7 @@ from apscheduler.schedulers.blocking import BlockingScheduler
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+import redaction
 from analysis_job import AnalysisJob, build_analysis_job
 from config import load_config
 from database import engine, migrate_schema
@@ -79,6 +80,7 @@ def main():
     )
     if not cfg.delete_enabled:
         log.warning("Shadow mode: nothing is deleted at Plaud (PLAUD_DELETE_ENABLED=false)")
+    redaction.log_status(redaction.settings(cfg), "app")
     client = build_client(cfg, session_factory)
     job = SyncJob(cfg, client, session_factory)
     analysis = build_analysis_job(cfg, session_factory)

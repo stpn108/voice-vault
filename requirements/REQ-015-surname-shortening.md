@@ -2,17 +2,21 @@
 
 | | |
 |---|---|
-| **Status** | DRAFT |
+| **Status** | APPROVED (owner's answers in chat, 2026-12-02, developer mode; built together with REQ-012) |
 | **Date** | 2026-12-02 |
 | **Requested by** | Dennis Winter |
-| **Implemented in** | — |
-| **Related decisions** | D-034, D-044, D-057, D-062, D-082, D-088 |
+| **Implemented in** | — (branch `claude/req-014-report-copy-and-done`) |
+| **Related decisions** | D-034, D-044, D-057, D-062, D-082, D-088, D-089 |
 | **Supersedes / superseded by** | — |
 
 ## Owner ask (verbatim)
 
 > Können wir auch Nachnamen filtern? Nur der erste Buchstabe von Nachnamen soll erhalten bleiben. Wenn es den schon
 > gibt, dann die ersten beiden. Usw.
+
+> 1. ja 2. ja 3. ja, bau beides zusammen
+
+(The answers to the open questions of REQ-012 and REQ-015, given together on 2026-12-02.)
 
 Asked as a follow-up to REQ-012 (company name replaced before storing), which is still a draft. Both share the
 replacement at the import and on Claude's writes, and are built together.
@@ -45,7 +49,7 @@ The examples use invented people.
 3. **Speaker labels are shortened at the import.**
    Given a recording with the speakers "Anna Becker" and "Speaker 2", when it is imported, then `segments.speaker` is
    "Anna B." and "Speaker 2". The speaker-name rule (D-023) counts "Anna B." as named.
-4. **The texts are shortened too.** *(proposal, open question 1)*
+4. **The texts are shortened too.**
    Given the speakers above and the summary "Anna Becker stellt vor, Frau Becker fragt nach", when the recording is
    imported, then the summary is "Anna B. stellt vor, Frau B. fragt nach". A known person's full name becomes their
    short form; their surname alone becomes the same letters ("Becker" → "B.", "Braun" → "Br."). This holds for the
@@ -55,10 +59,10 @@ The examples use invented people.
    Given the analysis, when Claude writes a name or a text with a known full name or surname (task title, details,
    people, notes, profiles, overviews, glossary suggestions), then the short form is stored. This runs after the
    glossary (D-062), so a glossary entry cannot bring a full name back.
-6. **What the owner types is shortened too.** *(proposal, open question 2 of REQ-012)*
+6. **What the owner types is shortened too.**
    Given the owner writes "Anna Becker anrufen" as a task title, or renames a person to "Anna Becker" under
    "Verwaltung → Personen", then "Anna B. anrufen" and "Anna B." are stored.
-7. **Data already stored can be cleaned once.** *(proposal, open question 2)*
+7. **Data already stored can be cleaned once.**
    Given stored full names, when the owner starts the cleanup (the same button as REQ-012 criterion 9), then every
    named speaker label is given its short form in the order the people first appeared, and every full name and known
    surname is replaced in the tables of REQ-012 criterion 9 and in `todos.people`, `person_profiles.name`,
@@ -87,8 +91,9 @@ without a dot) is 0 for recordings imported after the switch, apart from unnamed
 | Date | Question | Answer |
 |------|----------|--------|
 | 2026-12-02 | Who keeps "Anna B." when a second Anna B. appears? | The first one; the newcomer gets one letter more (owner: "Wenn es den schon gibt, dann die ersten beiden"). |
-| 2026-12-02 | 1. Shorten surnames in the texts too (criterion 4), or only in the name fields? | open |
-| 2026-12-02 | 2. Clean the data already stored (criterion 7)? Same question as REQ-012 criterion 9. | open |
+| 2026-12-02 | 1. Shorten surnames in the texts too (criterion 4), or only in the name fields? | Texts too (owner). |
+| 2026-12-02 | 2. Clean the data already stored (criterion 7)? Same question as REQ-012 criterion 9. | Yes (owner). |
+| 2026-12-02 | Also what the owner types (criterion 6)? | Yes (owner). |
 
 ## Tests
 

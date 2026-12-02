@@ -9,6 +9,7 @@ from typing import Callable, Optional
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+import redaction
 from analysis_service import Settings, run_analysis
 from config import Config
 from llm_client import build_client
@@ -28,7 +29,7 @@ class AnalysisJob:
         self._notifier = notifier
         self._now_fn = now_fn
         self._settings = Settings(cfg.stability_minutes, cfg.analysis_lookback_days, cfg.analysis_max_recordings,
-                                  cfg.analysis_max_requests)
+                                  cfg.analysis_max_requests, redaction.settings(cfg))
         self._last_mail_date: Optional[dt.date] = None
 
     def _notify_once_a_day(self, subject: str, body: str) -> None:

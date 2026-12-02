@@ -959,16 +959,16 @@ Referenced from `CLAUDE.md` — Claude Code must know and maintain this log.
 | **Rejected alternatives** | (A) keeping the flag half of the rule: the same staged rollout under another name; (B) also removing the rules in `llm.md` and `machine-learning.md`: not asked for. |
 | **Status** | **FINAL** |
 
-### D-082: The company name is replaced by "[Firma]" at the import and on every write of Claude; the list lives in `.env` only (TENTATIVE)
+### D-082: The company name is replaced by "[Firma]" at the import and on every write of Claude; the list lives in `.env` only (FINAL)
 
 | | |
 |---|---|
 | **Date** | 2026-11-27 |
-| **Decision** | REQ-012. `REDACT_TERMS` in `.env` (entries separated by `;`) lists the names; it is read in `config.py` and never written to the database, to git or to a log (the log gives the number of entries only). One module builds one case-insensitive whole-word pattern from it, longest entry first, with spaces/hyphens/nothing between words, an optional trailing "s" or "'s", umlauts also as two letters or plain, and dots or spaces between the letters of a short entry in capitals. It replaces every match with `[Firma]`. It runs (1) in `import_service.import_recording()` after the `#secret` check (D-046) and before the content hash, on title, summary and segment text, so the hash, the read-back and the deletion at Plaud see the replaced text (D-003); (2) on every text argument of Claude's write tools, before the glossary (D-062); (3) if the owner agrees, on the owner's edits in the UI and once over the data already stored. `SYSTEM_PROMPT` tells Claude that "[Firma]" is a placeholder to keep as it is. D-062 is not changed: the glossary still never touches transcripts. This is a separate step at the import boundary, for security, and the owner accepted that a wrong replacement is permanent once Plaud has deleted the original. |
+| **Decision** | REQ-012. `REDACT_TERMS` in `.env` (entries separated by `;`) lists the names; it is read in `config.py` and never written to the database, to git or to a log (the log gives the number of entries only). One module builds one case-insensitive whole-word pattern from it, longest entry first, with spaces/hyphens/nothing between words, an optional trailing "s" or "'s", umlauts also as two letters or plain, and dots or spaces between the letters of a short entry in capitals. It replaces every match with `[Firma]`. It runs (1) in `import_service.import_recording()` after the `#secret` check (D-046) and before the content hash, on title, summary and segment text, so the hash, the read-back and the deletion at Plaud see the replaced text (D-003); (2) on every text argument of Claude's write tools, before the glossary (D-062); (3) on the owner's edits in the UI (`webapp._redactor`), and once over the data already stored (D-089). The company is replaced again after the glossary, so a glossary entry cannot bring it back. `SYSTEM_PROMPT` tells Claude that "[Firma]" is a placeholder to keep as it is. D-062 is not changed: the glossary still never touches transcripts. This is a separate step at the import boundary, for security, and the owner accepted that a wrong replacement is permanent once Plaud has deleted the original. |
 | **In plain words** | You list the names of your company in `.env`. From then on title, summary and transcript are stored with "[Firma]" in their place, and Claude writes "[Firma]" as well. |
 | **Reasoning** | Owner request: the company name must not appear in the database. Replacing before the hash keeps the verified import and the deletion unchanged. Keeping the list out of the database keeps it out of the backups too. One placeholder is the owner's choice. |
 | **Rejected alternatives** | (A) the list in a database table with a page in the UI: the names would be in the database and its backups; (B) fuzzy matching for misheard forms: it replaces words nobody listed, and permanently; (C) hiding the name only when it is shown: it stays in the database; (D) one placeholder per unit: the owner chose one; (E) a shadow phase first: the owner declined (D-081); (F) a page under "Verwaltung" that stores only an HMAC fingerprint of each name (key in `.env`): keeps the names out of the database too and needs no terminal, but cannot show the names again and needs fingerprints of every word run; the owner chose `.env`. |
-| **Status** | **TENTATIVE** (FINAL when REQ-012 is approved) |
+| **Status** | **FINAL** (REQ-012 approved 2026-12-02) |
 
 ### D-083: A report page lists task titles for a status update: the owner's own tasks, or what another person promised (FINAL)
 
@@ -1025,7 +1025,7 @@ Referenced from `CLAUDE.md` — Claude Code must know and maintain this log.
 | **Rejected alternatives** | (A) the SVG inline in the template: a second copy of the drawing; (B) keeping the dot: owner rejected it. |
 | **Status** | **FINAL** |
 
-### D-088: Surnames are shortened first come, first served; the full names are kept only as keyed fingerprints (TENTATIVE)
+### D-088: Surnames are shortened first come, first served; the full names are kept only as keyed fingerprints (FINAL)
 
 | | |
 |---|---|
@@ -1034,4 +1034,15 @@ Referenced from `CLAUDE.md` — Claude Code must know and maintain this log.
 | **In plain words** | "Anna Becker" is stored as "Anna B.". A second Anna B. becomes "Anna Br.". The database never holds the full name. |
 | **Reasoning** | Owner request, with the rule given by the owner. A stable short form needs a memory of who is who; a keyed fingerprint gives that memory without the name, and without the key a leaked database cannot be tested against a list of guesses. Shortening before the hash keeps the import's safety checks unchanged. |
 | **Rejected alternatives** | (A) recomputing the shortest unique forms from all names each time: the full names would have to be stored, and a newcomer would change the forms of people already stored; (B) an unkeyed hash: a guess like "Anna Becker" could be confirmed against the database; (C) a list of names in `.env` like D-082: it would grow with every new speaker and need the terminal each time; (D) shortening only when shown: the names stay in the database; (E) `rename_person` for the cleanup: its task log keeps "'Anna Becker' renamed to 'Anna B.'". |
-| **Status** | **TENTATIVE** (FINAL when REQ-015 is approved) |
+| **Status** | **FINAL** (REQ-015 approved 2026-12-02) |
+
+### D-089: The stored data is cleaned once from a page in the administration, counted first in a rolled-back run (FINAL)
+
+| | |
+|---|---|
+| **Date** | 2026-12-02 |
+| **Decision** | REQ-012 criterion 9, REQ-015 criterion 7. "Verwaltung → Firma und Nachnamen" (`/admin/redact`, `redaction_admin.py`, owner-only like `people_admin`). Opening the page runs the whole cleanup and rolls it back, so the numbers per table are exactly what the button will do; the button (POST, CSRF) runs it again and commits. People get their short forms in the order they first appeared: speakers by their first recording and position in it, then task people by task creation, then profiles and excluded names; short-looking names already stored are reserved. Every text and name column of the tables in the requirements is rewritten in place, task history (`todo_events`) included, JSON values parsed and dumped as `todo_service` does. A row that would collide with a unique constraint is deleted (the other wins); a topic gets " (2)" instead, since tasks hang on it. Glossary terms with the company go with their aliases; terms with a shortened name keep the short form and lose their aliases; suggestions and aliases that name either go. On PostgreSQL every touched table then gets a `VACUUM FULL` outside the transaction. A second run finds nothing. |
+| **In plain words** | Under "Verwaltung" a page shows how many rows still hold the company name or full names, and one button cleans them. |
+| **Reasoning** | The owner asked for the cleanup and works with the administration rather than the terminal (D-066). Counting with the real run keeps the numbers honest without a second code path. `VACUUM FULL` is needed because an UPDATE leaves the old row versions in the data files until they are overwritten. |
+| **Rejected alternatives** | (A) a one-off command (`docker compose run … redact_existing.py`), as the draft said: the owner prefers a page; (B) `people_admin.rename_person` per person: its task log would keep "'Anna Becker' renamed to 'Anna B.'"; (C) a migration: it would run without the owner seeing the numbers, and depends on `.env`; (D) plain `VACUUM`: marks the space reusable but leaves the old bytes in place. |
+| **Status** | **FINAL** |

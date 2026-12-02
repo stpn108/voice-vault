@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| **Status** | DRAFT |
+| **Status** | APPROVED (owner's answers in chat, 2026-11-27 and 2026-12-02, developer mode; built together with REQ-015) |
 | **Date** | 2026-11-27 |
 | **Requested by** | Dennis Winter |
-| **Implemented in** | — (branch `claude/req-012-company-name-redaction`) |
-| **Related decisions** | D-003, D-046, D-062, D-081, D-082 |
+| **Implemented in** | — (branch `claude/req-014-report-copy-and-done`) |
+| **Related decisions** | D-003, D-046, D-062, D-081, D-082, D-088, D-089 |
 | **Supersedes / superseded by** | — |
 
 ## Owner ask (verbatim)
@@ -22,6 +22,10 @@ name is not stored anywhere (criterion 1).
 > Ja, entwirf REQ-011, ein Platzhalter "[Firma]".
 
 > Und nein, kein Schattenmodus.
+
+> 1. ja 2. ja 3. ja, bau beides zusammen
+
+(The answers to the open questions of REQ-012 and REQ-015, given together on 2026-12-02.)
 
 ## Goal
 
@@ -78,18 +82,19 @@ The examples use an invented company, "Mühlental Bank" with the short forms "MT
 7. **The routine knows the placeholder.**
    `SYSTEM_PROMPT` says that "[Firma]" stands for a name removed on purpose, that Claude keeps it as it is and never
    guesses or writes the name it stands for.
-8. **What the owner types is replaced too.** *(proposal, open question 2)*
+8. **What the owner types is replaced too.**
    Given the owner saves a task title "Call mit MTB", a profile field, a topic note or a topic name in the UI, then
    "[Firma]" is stored. `web` gets `REDACT_TERMS` for that.
-9. **Data already stored can be cleaned once.** *(proposal, open question 1)*
-   Given stored rows that contain a listed name, when the owner runs
-   `docker compose run --rm app python redact_existing.py`, then every match is replaced in `recordings` (title,
+9. **Data already stored can be cleaned once, with a button.**
+   Given stored rows that contain a listed name, when the owner opens "Verwaltung → Firma und Nachnamen"
+   (`/admin/redact`), then the page shows the number of rows per table that would change, and nothing is changed.
+   When he presses "Jetzt bereinigen", then every match is replaced in `recordings` (title,
    summary), `segments`, `todos` (title, detail), `todo_events` (note, and the values inside `before_json` /
    `after_json`, which stay valid JSON), `topics` (name), `topic_notes`, `person_profiles` (role, current_work,
    next_points, agreements), `person_topic_notes`, `digests` and `text_versions`; glossary terms, aliases and
-   suggestions containing a listed name are deleted; a topic whose new name already exists gets " (2)"; the command
-   prints the number of changed rows per table, no text, and then runs `VACUUM FULL` on the changed tables so the old
-   row versions leave the data files. Run a second time, it changes nothing.
+   suggestions containing a listed name are deleted; a topic whose new name already exists gets " (2)"; the log
+   gives the number of changed rows per table, no text, and the tables get a `VACUUM FULL` so the old row versions
+   leave the data files. Afterwards the page has nothing left to change.
 
 ## Out of scope
 
@@ -119,8 +124,8 @@ On the server, for each listed name, typed by the owner in `psql` and not saved 
 | 2026-11-27 | Shadow phase before switching on? | No (owner). |
 | 2026-11-27 | Titles too, or only summary and transcript? | Titles too (Claude's proposal, criterion 2). |
 | 2026-11-27 | The list in `.env`, or under "Verwaltung" with only keyed fingerprints in the database? | `.env` (owner, once the reason was clear). |
-| 2026-11-27 | 1. Clean the data already stored (criterion 9)? | open |
-| 2026-11-27 | 2. Replace what the owner types in the UI as well (criterion 8)? | open |
+| 2026-11-27 | 1. Clean the data already stored (criterion 9)? | Yes (owner, 2026-12-02). A button in the administration instead of a command (Claude's choice, D-089). |
+| 2026-11-27 | 2. Replace what the owner types in the UI as well (criterion 8)? | Yes (owner, 2026-12-02). |
 
 ## Tests
 

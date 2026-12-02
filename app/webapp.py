@@ -36,6 +36,7 @@ import recording_service as svc
 import task_board
 import todo_service as todos
 import briefing_service
+import redaction
 import glossary_admin
 import glossary_service as glossary
 import people_admin
@@ -44,6 +45,7 @@ import stats_service
 import task_links
 import topic_admin
 import wipe_service
+import redaction_admin
 from config import Config, load_config
 import plaud_auth
 from database import PlaudSession, Topic, engine, migrate_schema
@@ -386,12 +388,20 @@ def todo_list(request: Request, status: str = Query("open", max_length=12), topi
                   owed=sorted(owed.items(), key=lambda pair: (-pair[1], pair[0].lower())))
 
 
+def _redactor(session: Session, cfg: Config) -> redaction.Redactor:
+    """What the owner types is redacted like everything else before it is stored (REQ-012, REQ-015)."""
+    return redaction.Redactor(session, redaction.settings(cfg))
+
+
 @app.post("/todos")
 def todo_add(request: Request, title: str = Form("", max_length=todos.TITLE_MAX), priority: int = Form(3),
              due: str = Form("", max_length=10), topic: str = Form("", max_length=todos.TOPIC_MAX),
              kind: str = Form("mine", max_length=10), person: str = Form("", max_length=todos.PERSON_MAX),
-             csrf: str = Form(""), session: Session = Depends(get_session)):
+             csrf: str = Form(""), session: Session = Depends(get_session), cfg: Config = Depends(get_config)):
     require_csrf(request, csrf)
+    redactor = _redactor(session, cfg)
+    person = redactor.name(person)  # names first, so the texts know a person named here for the first time
+    title, topic = redactor.text(title), redactor.text(topic)
     try:
         todo = todos.create_todo(session, now_utc(), title=title, actor="owner", priority=priority,
                                  due=due or None, topic=topic or None, allow_similar=True, kind=kind,
@@ -494,7 +504,7 @@ def todo_detail(request: Request, todo_id: Annotated[int, PathParam(ge=1, le=MAX
 @app.post("/todos/{todo_id}/clarify")
 def todo_clarify(request: Request, todo_id: Annotated[int, PathParam(ge=1, le=MAX_ID)],
                  word: str = Form(..., max_length=glossary.TERM_MAX), choice: str = Form(..., max_length=glossary.TERM_MAX),
-                 csrf: str = Form(""), session: Session = Depends(get_session)):
+                 csrf: str = Form(""), session: Session = Depends(get_session), cfg: Config = Depends(get_config)):
     """Pick who or what an ambiguous word means (D-062): replaced in title, description and people, logged."""
     require_csrf(request, csrf)
     found = todos.get_todo(session, now_utc(), todo_id)
@@ -504,10 +514,12 @@ def todo_clarify(request: Request, todo_id: Annotated[int, PathParam(ge=1, le=MA
     if choice not in glossary.mapping(session).get(" ".join(word.split()).lower(), []):
         raise HTTPException(status_code=400, detail="not a candidate for this word")
     people = [choice if p.lower() == word.lower() else glossary.resolve(session, p, word, choice) for p in row.people]
+    redactor = _redactor(session, cfg)
+    people = [redactor.name(p) for p in people]
     try:
-        todos.update_todo(session, now_utc(), todo_id, actor="owner", note=f"'{word}' -> '{choice}'",
-                          title=glossary.resolve(session, row.title, word, choice),
-                          detail=glossary.resolve(session, row.detail, word, choice), people=people)
+        todos.update_todo(session, now_utc(), todo_id, actor="owner", note=redactor.text(f"'{word}' -> '{choice}'"),
+                          title=redactor.text(glossary.resolve(session, row.title, word, choice)),
+                          detail=redactor.text(glossary.resolve(session, row.detail, word, choice)), people=people)
     except todos.TodoError as exc:
         raise _todo_error(exc)
     return RedirectResponse(f"/todos/{todo_id}", status_code=303)
@@ -519,10 +531,13 @@ def todo_edit(request: Request, todo_id: Annotated[int, PathParam(ge=1, le=MAX_I
               due: str = Form("", max_length=10), topic: str = Form("", max_length=todos.TOPIC_MAX),
               status: str = Form("open", max_length=12), people: list[str] = Form([]),
               people_more: str = Form("", max_length=400), topic_more: str = Form("", max_length=todos.TOPIC_MAX),
-              csrf: str = Form(""), back: str = Form("", max_length=20), session: Session = Depends(get_session)):
+              csrf: str = Form(""), back: str = Form("", max_length=20), session: Session = Depends(get_session),
+              cfg: Config = Depends(get_config)):
     require_csrf(request, csrf)
-    names = people + people_more.split(",")
-    topic = topic_more.strip() or topic
+    redactor = _redactor(session, cfg)
+    names = [redactor.name(n) for n in people + people_more.split(",")]
+    topic = redactor.text(topic_more.strip() or topic)
+    title, detail = redactor.text(title), redactor.text(detail)
     before = todos.get_todo(session, now_utc(), todo_id)
     try:
         todos.update_todo(session, now_utc(), todo_id, actor="owner", title=title, detail=detail,
@@ -548,9 +563,10 @@ TOPIC_TAGS = 6  # topic tags offered on the task page; every other topic is sugg
 @app.post("/todos/{todo_id}/topic")
 def todo_topic(request: Request, todo_id: Annotated[int, PathParam(ge=1, le=MAX_ID)],
                topic: str = Form("", max_length=todos.TOPIC_MAX), csrf: str = Form(""),
-               session: Session = Depends(get_session)):
+               session: Session = Depends(get_session), cfg: Config = Depends(get_config)):
     """Topic tag on the task page: a tap sets, replaces or (with nothing ticked) clears the topic (D-036)."""
     require_csrf(request, csrf)
+    topic = _redactor(session, cfg).text(topic)
     try:
         todos.update_todo(session, now_utc(), todo_id, actor="owner", topic=topic)
     except todos.TodoError as exc:
@@ -564,9 +580,11 @@ def todo_topic(request: Request, todo_id: Annotated[int, PathParam(ge=1, le=MAX_
 
 @app.post("/todos/{todo_id}/people")
 def todo_people(request: Request, todo_id: Annotated[int, PathParam(ge=1, le=MAX_ID)], people: list[str] = Form([]),
-                csrf: str = Form(""), session: Session = Depends(get_session)):
+                csrf: str = Form(""), session: Session = Depends(get_session), cfg: Config = Depends(get_config)):
     """Tags on the task page: every tap saves the whole list at once (D-031)."""
     require_csrf(request, csrf)
+    redactor = _redactor(session, cfg)
+    people = [redactor.name(p) for p in people]
     try:
         todos.update_todo(session, now_utc(), todo_id, actor="owner", people=people)
     except todos.TodoError as exc:
@@ -668,10 +686,11 @@ def person_page(request: Request, name: str = Query(..., max_length=todos.PERSON
 @app.post("/person/profile")
 def person_profile_save(request: Request, name: str = Form(..., max_length=todos.PERSON_MAX),
                         field: str = Form(..., max_length=20), value: str = Form("", max_length=4000),
-                        csrf: str = Form(""), session: Session = Depends(get_session)):
+                        csrf: str = Form(""), session: Session = Depends(get_session), cfg: Config = Depends(get_config)):
     """One field of the living profile, saved when the owner leaves it (D-057). `field` is a profile field
     or "topic:<id>" for the note on a shared topic."""
     require_csrf(request, csrf)
+    value = _redactor(session, cfg).text(value)
     old = ""
     try:
         if field in ("role", "current_work", "next_points", "agreements"):
@@ -739,6 +758,7 @@ ADMIN_TOOLS = [
     {"path": "/admin/plaud", "title": "ui_admin_plaud", "text": "ui_admin_plaud_text"},
     {"path": "/admin/glossary", "title": "ui_admin_glossary", "text": "ui_admin_glossary_text"},
     {"path": "/cleanup", "title": "ui_cleanup", "text": "ui_admin_cleanup_text"},
+    {"path": "/admin/redact", "title": "ui_redact", "text": "ui_admin_redact_text"},
     {"path": "/admin/wipe", "title": "ui_wipe", "text": "ui_admin_wipe_text"},
 ]
 GLOSSARY_MESSAGES = ("added", "accepted", "rejected", "saved", "deleted")
@@ -814,7 +834,9 @@ def admin_glossary_suggestion(request: Request, suggestion_id: int = Form(..., g
 @app.post("/admin/glossary/term")
 def admin_glossary_term(request: Request, canonical: str = Form(..., max_length=glossary.TERM_MAX),
                         aliases: str = Form("", max_length=2000), hint: str = Form("", max_length=glossary.HINT_MAX),
-                        csrf: str = Form(""), session: Session = Depends(get_session)):
+                        csrf: str = Form(""), session: Session = Depends(get_session), cfg: Config = Depends(get_config)):
+    redactor = _redactor(session, cfg)
+    canonical, hint, aliases = redactor.text(canonical), redactor.text(hint), redactor.text(aliases)
     return _glossary_action(request, csrf, lambda: glossary_admin.add_term(session, canonical, hint, aliases), "added")
 
 
@@ -822,7 +844,10 @@ def admin_glossary_term(request: Request, canonical: str = Form(..., max_length=
 def admin_glossary_term_edit(request: Request, term_id: Annotated[int, PathParam(ge=1, le=MAX_ID)],
                              canonical: str = Form(..., max_length=glossary.TERM_MAX),
                              hint: str = Form("", max_length=glossary.HINT_MAX), add_alias: str = Form("", max_length=2000),
-                             csrf: str = Form(""), session: Session = Depends(get_session)):
+                             csrf: str = Form(""), session: Session = Depends(get_session), cfg: Config = Depends(get_config)):
+    redactor = _redactor(session, cfg)
+    canonical, hint, add_alias = redactor.text(canonical), redactor.text(hint), redactor.text(add_alias)
+
     def run():
         glossary_admin.update_term(session, term_id, canonical, hint)
         for alias in [a for a in add_alias.split(",") if a.strip()]:
@@ -877,6 +902,25 @@ def admin_wipe(request: Request, fingerprint: str = Form(..., max_length=32, pat
     return RedirectResponse("/admin/wipe", status_code=303)
 
 
+@app.get("/admin/redact", response_class=HTMLResponse)
+def admin_redact_confirm(request: Request, done: str = Query("", max_length=1), session: Session = Depends(get_session),
+                         cfg: Config = Depends(get_config)):
+    """What the cleanup of the stored data would change (REQ-012, REQ-015); counted and rolled back, nothing is
+    changed by this page."""
+    privacy = redaction.settings(cfg)
+    counts = redaction_admin.cleanup(session, privacy, apply=False)
+    return render(request, cfg, "redact.html", counts=counts, total=sum(counts.values()), terms=len(privacy.terms),
+                  key=bool(privacy.key), done=done == "1")
+
+
+@app.post("/admin/redact")
+def admin_redact(request: Request, csrf: str = Form(""), session: Session = Depends(get_session),
+                 cfg: Config = Depends(get_config)):
+    require_csrf(request, csrf)
+    redaction_admin.cleanup(session, redaction.settings(cfg), apply=True)
+    return RedirectResponse("/admin/redact?done=1", status_code=303)
+
+
 @app.get("/admin/people", response_class=HTMLResponse)
 def admin_people(request: Request, done: str = Query("", max_length=10), session: Session = Depends(get_session),
                  cfg: Config = Depends(get_config)):
@@ -888,10 +932,10 @@ def admin_people(request: Request, done: str = Query("", max_length=10), session
 @app.post("/admin/people/rename")
 def admin_people_rename(request: Request, old: str = Form(..., max_length=todos.PERSON_MAX),
                         new: str = Form(..., max_length=todos.PERSON_MAX), csrf: str = Form(""),
-                        session: Session = Depends(get_session)):
+                        session: Session = Depends(get_session), cfg: Config = Depends(get_config)):
     require_csrf(request, csrf)
     try:
-        people_admin.rename_person(session, now_utc(), old, new)
+        people_admin.rename_person(session, now_utc(), old, _redactor(session, cfg).name(new))
     except (people_admin.PeopleError, todos.TodoError) as exc:
         raise _people_error(exc) if isinstance(exc, people_admin.PeopleError) else _todo_error(exc)
     return RedirectResponse("/admin/people?done=renamed", status_code=303)
@@ -944,10 +988,10 @@ def admin_people_topic_restore(request: Request, name: str = Form(..., max_lengt
 @app.post("/admin/people/assign")
 def admin_people_assign(request: Request, recording_id: int = Form(..., ge=1, le=MAX_ID),
                         label: str = Form("", max_length=255), name: str = Form(..., max_length=todos.PERSON_MAX),
-                        csrf: str = Form(""), session: Session = Depends(get_session)):
+                        csrf: str = Form(""), session: Session = Depends(get_session), cfg: Config = Depends(get_config)):
     require_csrf(request, csrf)
     try:
-        people_admin.assign_speaker(session, recording_id, label, name)
+        people_admin.assign_speaker(session, recording_id, label, _redactor(session, cfg).name(name))
     except people_admin.PeopleError as exc:
         raise _people_error(exc)
     return RedirectResponse("/admin/people?done=assigned", status_code=303)
@@ -985,10 +1029,10 @@ def topic_exclude(request: Request, name: str = Form("", max_length=todos.TOPIC_
 
 @app.post("/topics/{topic_id}/rename")
 def topic_rename(request: Request, topic_id: Annotated[int, PathParam(ge=1, le=MAX_ID)], name: str = Form("", max_length=todos.TOPIC_MAX),
-                 csrf: str = Form(""), session: Session = Depends(get_session)):
+                 csrf: str = Form(""), session: Session = Depends(get_session), cfg: Config = Depends(get_config)):
     require_csrf(request, csrf)
     try:
-        todos.rename_topic(session, topic_id, name)
+        todos.rename_topic(session, topic_id, _redactor(session, cfg).text(name))
     except todos.TodoError as exc:
         if "no topic" in str(exc):
             raise HTTPException(status_code=404, detail=str(exc))

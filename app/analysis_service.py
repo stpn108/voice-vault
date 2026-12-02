@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 import mcp_tools
+import redaction
 import recording_service
 from database import AnalysisRun, LlmTrace, Recording
 from llm_client import SYSTEM_PROMPT, LlmError, Turn, api_tools, wrap_untrusted
@@ -32,6 +33,7 @@ class Settings:
     lookback_days: int
     max_recordings: int
     max_requests: int
+    privacy: redaction.Settings = redaction.Settings()  # what Claude writes is redacted too (REQ-012, REQ-015)
 
 
 @dataclass
@@ -94,10 +96,10 @@ def first_message(session: Session, recording_ids: list, now: dt.datetime) -> st
     return "\n".join(lines)
 
 
-def _execute(session_factory, call, now_fn, stability_minutes) -> dict:
+def _execute(session_factory, call, now_fn, stability_minutes, privacy) -> dict:
     with session_factory() as session:
         try:
-            result = mcp_tools.call_tool(session, call.name, call.input, now_fn(), stability_minutes)
+            result = mcp_tools.call_tool(session, call.name, call.input, now_fn(), stability_minutes, privacy)
         except mcp_tools.ToolArgumentError as exc:
             result = text_result(str(exc), is_error=True)
         except Exception:  # noqa: BLE001 - like the MCP server: the model gets an error, the log the traceback
@@ -146,7 +148,8 @@ def _loop(session_factory, llm, run_id: int, recording_ids: list, settings: Sett
             if turn.stop_reason == "end_turn":
                 return "ok", "", requests, tool_calls
             return "failed", f"stopped: {turn.stop_reason}", requests, tool_calls
-        results = [_execute(session_factory, call, now_fn, settings.stability_minutes) for call in turn.tool_calls]
+        results = [_execute(session_factory, call, now_fn, settings.stability_minutes, settings.privacy)
+                   for call in turn.tool_calls]
         tool_calls += len(results)
         messages.append({"role": "user", "content": results})  # all results of one turn in one message
     return "limit", f"stopped after {settings.max_requests} requests", requests, tool_calls
