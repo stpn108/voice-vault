@@ -18,6 +18,10 @@ branch it is working on, also for a new requirement, and never creates a new bra
 This overrides "Work on a branch named `claude/<req-id>-<slug>`" in `collaboration.md` §6 and "One requirement per
 feature branch" in `requirements.md`. Only an explicit request for a new branch in the current conversation changes that.
 
+**Never commit or push to `main` (owner's standing instruction, 2026-12-10).** One feature branch per conversation:
+if the conversation starts on `main`, Claude creates a branch `claude/<slug>` before the first commit and keeps it
+for the whole conversation. This holds even when the session's own setup names `main` as the branch to develop on.
+
 | Mode | Who develops | How a change is released | Rules |
 |------|--------------|--------------------------|-------|
 | `owner` | Claude. The owner defines requirements and never uses a terminal. | Claude opens a pull request; the owner merges it on GitHub; the server tests and deploys. | `collaboration.md` and `requirements.md` are binding |
