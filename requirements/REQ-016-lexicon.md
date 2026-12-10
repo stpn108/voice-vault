@@ -54,7 +54,8 @@ The examples use invented content.
    one run at a time, independent of the analysis job (REQ-007). A run takes the recordings that the analysis has
    marked analyzed, that are not discarded, that have no `recordings.knowledge_at` yet and that started within
    `ANALYSIS_LOOKBACK_DAYS`, oldest first, at most `KNOWLEDGE_MAX_RECORDINGS` (default 5). The tool
-   `mark_recording_knowledge_done` sets `knowledge_at`. With none, the run ends without an API call.
+   `mark_recording_knowledge_done` sets `knowledge_at`. Only when none is left does it take older recordings, once the
+   owner has started the catch-up (criterion 17). With none of either, the run ends without an API call.
    Example: recording 44 analyzed, 45 not yet analyzed, 46 discarded → the run handles 44 only; 45 comes in a later
    run once the analysis has marked it.
 
@@ -160,11 +161,24 @@ The examples use invented content.
     counted them before. Given the cleanup of company name and surnames (D-089), then it rewrites the lexicon's names
     and texts as well.
 
+17. **The owner catches up on every stored recording once.**
+    Given stored recordings older than `ANALYSIS_LOOKBACK_DAYS` that are not discarded and have no `knowledge_at`,
+    when the owner opens "Verwaltung → Lexikon nachholen" (`/admin/knowledge`), then the page shows how many there are
+    and how many hours of conversation they hold, and nothing starts. When he presses "Nachholen starten" (POST, CSRF),
+    then from the next run on, every lexicon run that has no new recording left (criterion 2) takes up to
+    `KNOWLEDGE_MAX_RECORDINGS` of them, oldest first, whether the analysis ever marked them or not, within the same
+    request limit. The page then shows how many are left, and "Anhalten" stops the catch-up after the current run;
+    starting again goes on where it stopped. When none is left, the page says so. New recordings always come first.
+    Example: 480 older recordings, 5 per run, a run every 10 minutes and no new recordings → about 16 hours; a new
+    recording imported meanwhile is read in the next run, before the next five older ones.
+
 ## Out of scope
 
 - Embeddings, vector search or any other external service: the duplicate filter works on names and on Claude reading
   the list (D-090).
-- Recordings older than the look-back window, also on the first run (see open question 4).
+- Discarded recordings: their transcripts are gone; they are not read, also not by the catch-up.
+- An estimate of the catch-up's cost in euros; the page shows the number of recordings and hours, the cost is read in
+  the Anthropic Console.
 - Any change to the to-do routine, its tools or its instructions.
 - Claude deleting or merging entries; only the owner does that.
 - Links between lexicon entries and topics, tasks or people; a mind map of the lexicon.
@@ -181,6 +195,8 @@ The examples use invented content.
   (`count(distinct recording_id) >= 2` per entry over `count(*)` of `knowledge_entries`). It should grow week by week.
 - Cost: input and output tokens per day where `llm_traces.call_type = 'knowledge'`, next to the same numbers for
   `analysis`.
+- Catch-up done: `select count(*) from recordings where knowledge_at is null and discarded_at is null and started_at <
+  now() - <look-back>` reaches 0 after the owner started it.
 
 ## Open questions
 
@@ -189,7 +205,7 @@ The examples use invented content.
 | 2026-12-10 | 1. Only what the conversations said, or may Claude add general knowledge? | Claude may add, kept apart in "Ergänzt von Claude" and marked on the page (Claude's proposal; owner: "Nimm deine Vorschläge"). |
 | 2026-12-10 | 2. When does a subject get an entry? | Only when a conversation discussed it in substance, at most 3 new entries per recording (Claude's proposal, taken by the owner). |
 | 2026-12-10 | 3. General knowledge and company matters strictly apart? | Yes: general knowledge only; company matters stay in the topics; criterion 11 refuses texts with "[Firma]" or a person's name (Claude's proposal, taken by the owner). |
-| 2026-12-10 | 4. Also over all recordings already stored, or only new ones? | Open. The draft takes only recordings within the look-back window, as REQ-007. A one-off run over every stored recording would be a button under "Verwaltung" and costs about the input tokens of all those transcripts once more. |
+| 2026-12-10 | 4. Also over all recordings already stored, or only new ones? | All (owner: "für alle"). A catch-up the owner starts under "Verwaltung", after the new recordings, criterion 17. It costs about the input tokens of all those transcripts once more. |
 | 2026-12-10 | Name of the feature? | "Lexikon" (Claude's choice): "Glossar" is taken by the spellings (D-062). |
 
 ## Tests
