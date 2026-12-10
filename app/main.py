@@ -1,6 +1,7 @@
 """
 voice-vault entrypoint: migrate the schema, then run the import/delete cycle
-on a schedule (REQ-001) and, with an API key, the analysis of new recordings (REQ-007).
+on a schedule (REQ-001) and, with an API key, the analysis of new recordings (REQ-007)
+and the lexicon run (REQ-016).
 """
 import os
 import logging
@@ -11,7 +12,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 import redaction
-from analysis_job import AnalysisJob, build_analysis_job
+from analysis_job import AnalysisJob, build_analysis_job, build_knowledge_job
 from config import load_config
 from database import engine, migrate_schema
 from plaud_client import build_client
@@ -26,7 +27,8 @@ log = logging.getLogger(__name__)
 logging.getLogger("apscheduler").setLevel(logging.WARNING)
 
 
-def build_scheduler(job: SyncJob, interval_minutes: int, analysis: Optional[AnalysisJob] = None) -> BlockingScheduler:
+def build_scheduler(job: SyncJob, interval_minutes: int, analysis: Optional[AnalysisJob] = None,
+                    knowledge: Optional[AnalysisJob] = None) -> BlockingScheduler:
     scheduler = BlockingScheduler(timezone=LOCAL_TZ)
     # max_instances=1: a cycle still running when the next one is due is skipped.
     scheduler.add_job(
@@ -43,6 +45,12 @@ def build_scheduler(job: SyncJob, interval_minutes: int, analysis: Optional[Anal
         # Its own job (REQ-007): a long analysis never delays the import cycle; one run at a time.
         scheduler.add_job(
             analysis.run, "interval", minutes=interval_minutes, id="analysis",
+            max_instances=1, coalesce=True,
+        )
+    if knowledge is not None:
+        # The lexicon run (REQ-016): its own job too, so it never holds back the import or the analysis.
+        scheduler.add_job(
+            knowledge.run, "interval", minutes=interval_minutes, id="knowledge",
             max_instances=1, coalesce=True,
         )
     return scheduler
@@ -84,7 +92,8 @@ def main():
     client = build_client(cfg, session_factory)
     job = SyncJob(cfg, client, session_factory)
     analysis = build_analysis_job(cfg, session_factory)
-    build_scheduler(job, cfg.import_interval_minutes, analysis).start()
+    knowledge = build_knowledge_job(cfg, session_factory)
+    build_scheduler(job, cfg.import_interval_minutes, analysis, knowledge).start()
 
 
 if __name__ == "__main__":

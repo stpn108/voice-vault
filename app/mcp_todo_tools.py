@@ -487,9 +487,10 @@ REDACTED = {
 }
 
 
-def redact(redactor, name: str, arguments: dict, surnames: bool) -> dict:
-    """The arguments with the company name replaced, or (`surnames`) with that and known names shortened."""
-    fields = REDACTED.get(name)
+def redact(redactor, name: str, arguments: dict, surnames: bool, table: dict = None) -> dict:
+    """The arguments with the company name replaced, or (`surnames`) with that and known names shortened.
+    `table` maps tool names to their fields; REDACTED unless given (the lexicon tools have their own)."""
+    fields = (REDACTED if table is None else table).get(name)
     if not fields or not redactor.active:
         return arguments
     redacted = dict(arguments)
@@ -504,9 +505,9 @@ def redact(redactor, name: str, arguments: dict, surnames: bool) -> dict:
     return redacted
 
 
-def apply_glossary(session, name: str, arguments: dict):
-    """(arguments with corrected spellings, Fixer or None)."""
-    fields = SPELLED.get(name)
+def apply_glossary(session, name: str, arguments: dict, table: dict = None):
+    """(arguments with corrected spellings, Fixer or None). `table` as in redact, SPELLED unless given."""
+    fields = (SPELLED if table is None else table).get(name)
     if not fields:
         return arguments, None
     fixer = glossary.Fixer(session)

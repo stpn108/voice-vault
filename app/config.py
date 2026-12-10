@@ -116,6 +116,9 @@ class Config:
     analysis_max_requests: int
     redact_terms: tuple = ()
     redact_key: str = ""
+    knowledge_enabled: bool = True  # the lexicon run (REQ-016) when an API key is set
+    knowledge_max_recordings: int = 5
+    knowledge_max_requests: int = 20
 
 
 def load_config() -> Config:
@@ -158,4 +161,7 @@ def load_config() -> Config:
         analysis_max_requests=_int("ANALYSIS_MAX_REQUESTS", 40, 1, 200),
         redact_terms=_redact_terms(),
         redact_key=_redact_key(),
+        knowledge_enabled=_bool("KNOWLEDGE_ENABLED", True),
+        knowledge_max_recordings=_int("KNOWLEDGE_MAX_RECORDINGS", 5, 1, 20),
+        knowledge_max_requests=_int("KNOWLEDGE_MAX_REQUESTS", 20, 1, 200),
     )

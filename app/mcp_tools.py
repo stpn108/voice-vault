@@ -5,6 +5,7 @@ The tools in this module only read. Arguments are validated here; a bad argument
 ToolArgumentError, which the adapter turns into a JSON-RPC "invalid params" error.
 """
 import datetime as dt
+from dataclasses import dataclass
 from typing import Optional
 
 from sqlalchemy.orm import Session
@@ -167,22 +168,35 @@ HANDLERS = {"list_recordings": list_recordings_tool, "get_recording": get_record
 TOOLS = TOOLS + mcp_todo_tools.TOOLS
 
 
+@dataclass(frozen=True)
+class Toolset:
+    """The tools one routine may call, and which of their arguments get redaction and spellings."""
+    tools: list
+    handlers: dict
+    redacted: dict
+    spelled: dict
+
+
+ROUTINE_TOOLS = Toolset(TOOLS, HANDLERS, mcp_todo_tools.REDACTED, mcp_todo_tools.SPELLED)
+
+
 def call_tool(session: Session, name: str, arguments: object, now: dt.datetime, stability_minutes: int,
-              privacy: redaction.Settings = redaction.Settings()) -> dict:
-    handler = HANDLERS.get(name)
+              privacy: redaction.Settings = redaction.Settings(), toolset: Toolset = ROUTINE_TOOLS) -> dict:
+    handler = toolset.handlers.get(name)
     if handler is None:
         raise ToolArgumentError(f"unknown tool '{name}'")
     if arguments is None:
         arguments = {}
     if not isinstance(arguments, dict):
         raise ToolArgumentError("arguments must be an object")
-    unknown = set(arguments) - set(next(tool for tool in TOOLS if tool["name"] == name)["inputSchema"]["properties"])
+    schema = next(tool for tool in toolset.tools if tool["name"] == name)["inputSchema"]
+    unknown = set(arguments) - set(schema["properties"])
     if unknown:
         raise ToolArgumentError(f"unknown argument(s): {', '.join(sorted(unknown))}")
     redactor = redaction.Redactor(session, privacy)
-    arguments = mcp_todo_tools.redact(redactor, name, arguments, surnames=False)
-    arguments, fixer = mcp_todo_tools.apply_glossary(session, name, arguments)
-    arguments = mcp_todo_tools.redact(redactor, name, arguments, surnames=True)
+    arguments = mcp_todo_tools.redact(redactor, name, arguments, surnames=False, table=toolset.redacted)
+    arguments, fixer = mcp_todo_tools.apply_glossary(session, name, arguments, table=toolset.spelled)
+    arguments = mcp_todo_tools.redact(redactor, name, arguments, surnames=True, table=toolset.redacted)
     result = handler(session, arguments, now, stability_minutes)
     note = fixer.report() if fixer else ""
     if note and not result.get("isError"):
