@@ -39,6 +39,7 @@ import briefing_service
 import redaction
 import glossary_admin
 import glossary_service as glossary
+import knowledge_service as knowledge
 import people_admin
 import person_service
 import stats_service
@@ -48,7 +49,7 @@ import wipe_service
 import redaction_admin
 from config import Config, load_config
 import plaud_auth
-from database import PlaudSession, Topic, engine, migrate_schema
+from database import KnowledgeEntry, PlaudSession, Topic, engine, migrate_schema
 from markdown_lite import render_markdown
 from strings import get_text
 from utils import LOCAL_TZ, now_utc, setup_logging
@@ -750,6 +751,78 @@ def stats_page(request: Request, session: Session = Depends(get_session), cfg: C
                   priorities=todos.PRIORITIES)
 
 
+# --- the lexicon (REQ-016, D-090) ------------------------------------------------------------
+KNOWLEDGE_MESSAGES = ("merged", "deleted", "released")
+
+
+@app.get("/knowledge", response_class=HTMLResponse)
+def knowledge_list(request: Request, q: str = Query("", max_length=200), done: str = Query("", max_length=10),
+                   session: Session = Depends(get_session), cfg: Config = Depends(get_config)):
+    return render(request, cfg, "knowledge.html", q=q, rows=knowledge.list_entries(session, q),
+                  excluded=knowledge.excluded_titles(session), done=done if done in KNOWLEDGE_MESSAGES else "")
+
+
+@app.get("/knowledge/{entry_id}", response_class=HTMLResponse)
+def knowledge_entry(request: Request, entry_id: Annotated[int, PathParam(ge=1, le=MAX_ID)],
+                    session: Session = Depends(get_session), cfg: Config = Depends(get_config)):
+    row = knowledge.get_entry(session, entry_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="unknown entry")
+    others = [other for other, _ in knowledge.list_entries(session) if other.entry.id != entry_id]
+    return render(request, cfg, "knowledge_entry.html", row=row, others=others,
+                  limits=knowledge.TEXT_LIMITS, title_max=knowledge.TITLE_MAX)
+
+
+@app.post("/knowledge/{entry_id}/field")
+def knowledge_field(request: Request, entry_id: Annotated[int, PathParam(ge=1, le=MAX_ID)],
+                    field: str = Form(..., max_length=20), value: str = Form("", max_length=4000), csrf: str = Form(""),
+                    session: Session = Depends(get_session), cfg: Config = Depends(get_config)):
+    """One field of an entry, saved when the owner leaves it (criterion 13)."""
+    require_csrf(request, csrf)
+    if session.get(KnowledgeEntry, entry_id) is None:
+        raise HTTPException(status_code=404, detail="unknown entry")
+    try:
+        knowledge.owner_update(session, now_utc(), entry_id, field, _redactor(session, cfg).text(value))
+    except knowledge.NameTaken as exc:
+        return JSONResponse({"ok": False, "error": get_text("ui_knowledge_name_taken", cfg.ui_lang, title=exc.title)},
+                            status_code=400)
+    except knowledge.KnowledgeError as exc:
+        return JSONResponse({"ok": False, "error": get_text("ui_knowledge_invalid", cfg.ui_lang, reason=str(exc))},
+                            status_code=400)
+    return JSONResponse({"ok": True})
+
+
+@app.post("/knowledge/{entry_id}/merge")
+def knowledge_merge(request: Request, entry_id: Annotated[int, PathParam(ge=1, le=MAX_ID)],
+                    target_id: int = Form(..., ge=1, le=MAX_ID), csrf: str = Form(""),
+                    session: Session = Depends(get_session)):
+    """This entry goes into the entry `target_id` (criterion 14)."""
+    require_csrf(request, csrf)
+    try:
+        knowledge.merge(session, now_utc(), entry_id, target_id)
+    except knowledge.KnowledgeError:
+        raise HTTPException(status_code=404, detail="unknown entry")
+    return RedirectResponse(f"/knowledge/{target_id}", status_code=303)
+
+
+@app.post("/knowledge/{entry_id}/delete")
+def knowledge_delete(request: Request, entry_id: Annotated[int, PathParam(ge=1, le=MAX_ID)],
+                     exclude: str = Form("", max_length=1), csrf: str = Form(""), session: Session = Depends(get_session)):
+    require_csrf(request, csrf)
+    if knowledge.delete(session, entry_id, exclude=exclude == "1") is None:
+        raise HTTPException(status_code=404, detail="unknown entry")
+    return RedirectResponse("/knowledge?done=deleted", status_code=303)
+
+
+@app.post("/knowledge/excluded/{excluded_id}/release")
+def knowledge_release(request: Request, excluded_id: Annotated[int, PathParam(ge=1, le=MAX_ID)], csrf: str = Form(""),
+                      session: Session = Depends(get_session)):
+    require_csrf(request, csrf)
+    if not knowledge.release(session, excluded_id):
+        raise HTTPException(status_code=404, detail="unknown title")
+    return RedirectResponse("/knowledge?done=released", status_code=303)
+
+
 # --- administration (D-034) -------------------------------------------------------------------
 # Every admin tool is one entry here and gets a tile on /admin. A new tool: add an entry, its routes
 # under /admin/..., its template and strings.
@@ -759,6 +832,7 @@ ADMIN_TOOLS = [
     {"path": "/admin/glossary", "title": "ui_admin_glossary", "text": "ui_admin_glossary_text"},
     {"path": "/cleanup", "title": "ui_cleanup", "text": "ui_admin_cleanup_text"},
     {"path": "/admin/redact", "title": "ui_redact", "text": "ui_admin_redact_text"},
+    {"path": "/admin/knowledge", "title": "ui_knowledge_catchup", "text": "ui_admin_knowledge_text"},
     {"path": "/admin/wipe", "title": "ui_wipe", "text": "ui_admin_wipe_text"},
 ]
 GLOSSARY_MESSAGES = ("added", "accepted", "rejected", "saved", "deleted")
@@ -919,6 +993,30 @@ def admin_redact(request: Request, csrf: str = Form(""), session: Session = Depe
     require_csrf(request, csrf)
     redaction_admin.cleanup(session, redaction.settings(cfg), apply=True)
     return RedirectResponse("/admin/redact?done=1", status_code=303)
+
+
+def _lookback_start(cfg: Config) -> dt.datetime:
+    return now_utc() - dt.timedelta(days=cfg.analysis_lookback_days)
+
+
+@app.get("/admin/knowledge", response_class=HTMLResponse)
+def admin_knowledge(request: Request, session: Session = Depends(get_session), cfg: Config = Depends(get_config)):
+    """How many older recordings the lexicon has not read; starting shows nothing changes here (criterion 17)."""
+    status = knowledge.catchup_status(session, _lookback_start(cfg))
+    hours = f"{status.hours:.1f}".replace(".", ",") if cfg.ui_lang == "de" else f"{status.hours:.1f}"
+    return render(request, cfg, "knowledge_catchup.html", status=status, hours=hours,
+                  lookback_days=cfg.analysis_lookback_days, per_run=cfg.knowledge_max_recordings)
+
+
+@app.post("/admin/knowledge")
+def admin_knowledge_set(request: Request, action: str = Form(..., max_length=5), csrf: str = Form(""),
+                        session: Session = Depends(get_session)):
+    require_csrf(request, csrf)
+    try:
+        knowledge.set_catchup(session, now_utc(), action)
+    except knowledge.KnowledgeError:
+        raise HTTPException(status_code=400, detail="unknown action")
+    return RedirectResponse("/admin/knowledge", status_code=303)
 
 
 @app.get("/admin/people", response_class=HTMLResponse)

@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}{{ t("ui_nav_knowledge") }}{% endblock %}
+{% block content %}
+{# The lexicon (REQ-016): entries A to Z, a search over names and texts, the titles the owner excluded. #}
+<div class="head" style="margin-top:1.6rem">
+  <h1>{{ t("ui_nav_knowledge") }}</h1>
+  <form class="searchbar" method="get" action="/knowledge">
+    <input type="text" name="q" value="{{ q }}" placeholder="{{ t('ui_knowledge_search') }}" maxlength="200">
+    <button class="primary" type="submit">{{ t("ui_search") }}</button>
+  </form>
+</div>
+{% if done %}<p class="notice ok">{{ t("ui_knowledge_done_" ~ done) }}</p>{% endif %}
+<p class="muted" style="font-size:.9rem;margin-top:-.4rem">{{ t("ui_knowledge_intro") }}{% if rows %} {{ t("ui_knowledge_count", count=rows | length) }}.{% endif %}</p>
+{% if rows %}
+<ul class="list">
+  {% for row, sources in rows %}
+  <li><div class="item" style="cursor:default">
+    <div class="item-main">
+      <a class="item-title" href="/knowledge/{{ row.entry.id }}" style="color:var(--text);text-decoration:none">{{ row.entry.title }}</a>
+      {% if row.aliases %}<span class="muted" style="font-size:.85rem;margin-left:.4rem">{{ t("ui_knowledge_also", names=row.aliases | join(", ")) }}</span>{% endif %}
+      <div class="item-meta">{{ row.entry.definition }}</div>
+    </div>
+    <span class="muted" style="font-size:.82rem;white-space:nowrap">{{ t("ui_knowledge_sources_count", count=sources) }}</span>
+  </div></li>
+  {% endfor %}
+</ul>
+{% elif q %}
+<div class="card empty">{{ t("ui_knowledge_none_found", q=q) }}</div>
+{% else %}
+<div class="card empty">{{ t("ui_knowledge_empty") }}</div>
+{% endif %}
+{% if excluded %}
+<h2>{{ t("ui_knowledge_excluded") }}</h2>
+<p class="muted" style="font-size:.9rem;margin-top:-.4rem">{{ t("ui_knowledge_excluded_text") }}</p>
+<ul class="list">
+  {% for row in excluded %}
+  <li><div class="item" style="cursor:default">
+    <div class="item-main"><span class="item-title">{{ row.title }}</span></div>
+    <form class="inline" method="post" action="/knowledge/excluded/{{ row.id }}/release">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="small" type="submit">{{ t("ui_knowledge_release") }}</button>
+    </form>
+  </div></li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

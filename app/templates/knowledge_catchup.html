@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}{{ t("ui_knowledge_catchup") }}{% endblock %}
+{% block crumbs %}
+<nav class="crumbs" aria-label="breadcrumb"><a href="/admin">{{ t("ui_nav_admin") }}</a><span class="sep">/</span><span aria-current="page">{{ t("ui_knowledge_catchup") }}</span></nav>
+{% endblock %}
+{% block content %}
+{# The lexicon catch-up (REQ-016 criterion 17): opening this page starts nothing. #}
+<div class="card">
+<h1 style="margin-bottom:.6rem">{{ t("ui_knowledge_catchup") }}</h1>
+{% if status.running %}<p class="notice ok">{{ t("ui_knowledge_catchup_running") }}</p>{% endif %}
+{% if status.remaining %}
+<p>{{ t("ui_knowledge_catchup_open", count=status.remaining, hours=hours) }}</p>
+{% else %}
+<p>{{ t("ui_knowledge_catchup_done") }}</p>
+{% endif %}
+<p class="muted">{{ t("ui_knowledge_catchup_text", days=lookback_days, per_run=per_run) }}</p>
+{% if status.running or status.remaining %}
+<form method="post" action="/admin/knowledge">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="actions">
+    {% if status.running %}<button type="submit" name="action" value="stop">{{ t("ui_knowledge_catchup_stop") }}</button>
+    {% else %}<button class="primary" type="submit" name="action" value="start">{{ t("ui_knowledge_catchup_start") }}</button>{% endif %}
+  </div>
+</form>
+{% endif %}
+</div>
+{% endblock %}

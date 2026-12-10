@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}{{ row.entry.title }}{% endblock %}
+{% block crumbs %}
+<nav class="crumbs" aria-label="breadcrumb"><a href="/knowledge">{{ t("ui_nav_knowledge") }}</a><span class="sep">/</span><span aria-current="page">{{ row.entry.title }}</span></nav>
+{% endblock %}
+{% block content %}
+{# One lexicon entry (REQ-016 criteria 12 to 15). What Claude added is set apart from what the conversations said. #}
+<div class="head"><h1>{{ row.entry.title }}</h1></div>
+{% if row.aliases %}<p class="muted" style="margin-top:-.4rem">{{ t("ui_knowledge_also", names=row.aliases | join(", ")) }}</p>{% endif %}
+<p style="font-size:1.05rem">{{ row.entry.definition }}</p>
+
+<h2>{{ t("ui_knowledge_from_conversations") }}</h2>
+<div class="card prose" data-section="conversations">{% if row.entry.from_conversations %}{{ row.entry.from_conversations | md }}{% else %}<span class="muted">{{ t("ui_knowledge_nothing") }}</span>{% endif %}</div>
+
+<h2>{{ t("ui_knowledge_from_claude") }}</h2>
+<div class="card prose" data-section="claude" style="border-left:4px solid var(--accent);background:var(--accent-soft)">{% if row.entry.from_claude %}{{ row.entry.from_claude | md }}{% else %}<span class="muted">{{ t("ui_knowledge_nothing") }}</span>{% endif %}</div>
+
+<h2>{{ t("ui_knowledge_sources") }}</h2>
+<ul>
+  {% for source in row.sources %}
+  <li>{% if source.discarded %}{{ source.started_at | localtime }} · <span class="muted">{{ t("ui_knowledge_discarded") }}</span>{% else %}<a href="/recordings/{{ source.recording_id }}">{{ source.started_at | localtime }} · {{ source.title or "—" }}</a>{% endif %}</li>
+  {% endfor %}
+</ul>
+<p class="muted" style="font-size:.85rem">{{ t("ui_knowledge_changed_" ~ ("owner" if row.entry.updated_by == "owner" else "claude"), when=row.entry.updated_at | localtime) }}</p>
+
+<details class="card profile-card" data-knowledge data-entry="{{ row.entry.id }}" data-csrf="{{ csrf }}"
+         data-saved="{{ t('ui_saved') }}" data-failed="{{ t('ui_save_failed') }}">
+  <summary><strong>{{ t("ui_knowledge_edit") }}</strong> <span class="save-state" data-save-state></span></summary>
+  <p class="muted" style="font-size:.85rem">{{ t("ui_knowledge_edit_hint") }}</p>
+  <label class="field"><span>{{ t("ui_knowledge_title") }}</span>
+    <input type="text" data-field="title" maxlength="{{ title_max }}" value="{{ row.entry.title }}" required></label>
+  <label class="field"><span>{{ t("ui_knowledge_aliases") }}</span>
+    <textarea data-field="aliases" rows="2" maxlength="4000">{{ row.aliases | join("\n") }}</textarea></label>
+  <label class="field"><span>{{ t("ui_knowledge_definition") }}</span>
+    <textarea data-field="definition" rows="2" maxlength="{{ limits.definition }}">{{ row.entry.definition }}</textarea></label>
+  <label class="field"><span>{{ t("ui_knowledge_from_conversations") }}</span>
+    <textarea data-field="from_conversations" rows="6" maxlength="{{ limits.from_conversations }}">{{ row.entry.from_conversations }}</textarea></label>
+  <label class="field"><span>{{ t("ui_knowledge_from_claude") }}</span>
+    <textarea data-field="from_claude" rows="8" maxlength="{{ limits.from_claude }}">{{ row.entry.from_claude }}</textarea></label>
+</details>
+
+{% if others %}
+<details class="card profile-card">
+  <summary><strong>{{ t("ui_knowledge_merge") }}</strong></summary>
+  <p class="muted" style="font-size:.85rem">{{ t("ui_knowledge_merge_text") }}</p>
+  <form method="post" action="/knowledge/{{ row.entry.id }}/merge" data-confirm="{{ t('ui_knowledge_merge_confirm', title=row.entry.title) }}" style="display:flex;gap:.5rem;flex-wrap:wrap">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field" style="flex:1 1 16rem;margin:0"><span>{{ t("ui_knowledge_merge_into") }}</span>
+      <select name="target_id" required>{% for other in others %}<option value="{{ other.entry.id }}">{{ other.entry.title }}</option>{% endfor %}</select></label>
+    <button type="submit" style="align-self:flex-end">{{ t("ui_knowledge_merge") }}</button>
+  </form>
+</details>
+{% endif %}
+
+<form method="post" action="/knowledge/{{ row.entry.id }}/delete" data-confirm="{{ t('ui_knowledge_delete_confirm', title=row.entry.title) }}" class="actions" style="margin-top:1rem">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label style="display:flex;gap:.4rem;align-items:center"><input type="checkbox" name="exclude" value="1"> {{ t("ui_knowledge_exclude") }}</label>
+  <button class="danger" type="submit">{{ t("ui_knowledge_delete") }}</button>
+</form>
+<script src="/static/knowledge.js" defer></script>
+<script src="/static/confirm.js" defer></script>
+{% endblock %}
