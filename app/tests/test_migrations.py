@@ -142,3 +142,13 @@ def test_d070_the_start_gives_up_after_the_timeout():
 def test_req_009_agreements_column_has_its_migration():
     from database import MIGRATIONS, PersonProfile
     assert "009_person_profiles_agreements" in [name for name, _ in MIGRATIONS] and "agreements" in PersonProfile.__table__.c
+
+
+@pytest.mark.parametrize("migration, model, column", [
+    ("010_recordings_knowledge_at", "Recording", "knowledge_at"),
+    ("011_analysis_runs_kind", "AnalysisRun", "kind"),
+])
+def test_req_016_new_columns_have_their_migrations(migration, model, column):
+    import database
+    assert migration in [name for name, _ in database.MIGRATIONS]
+    assert column in getattr(database, model).__table__.c

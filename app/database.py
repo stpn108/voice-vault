@@ -52,6 +52,8 @@ class Recording(Base):
     deleted_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     discarded_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     analyzed_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The lexicon run has read it (REQ-016); set by mark_recording_knowledge_done.
+    knowledge_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -302,9 +304,10 @@ class SyncRequest(Base):
 
 
 class AnalysisRun(Base):
-    """One run of the server-side analysis (REQ-007). Ids only, no recording content."""
+    """One run of the server-side analysis (REQ-007) or of the lexicon (REQ-016). Ids only, no recording content."""
     __tablename__ = "analysis_runs"
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    kind: Mapped[str] = mapped_column(String(16), default="analysis", server_default="analysis")
     started_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), index=True)
     finished_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     status: Mapped[str] = mapped_column(String(16), default="running")
@@ -334,6 +337,58 @@ class LlmTrace(Base):
     request_id: Mapped[str] = mapped_column(String(64), default="")
     request_hash: Mapped[str] = mapped_column(String(64), default="")
     response_hash: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class KnowledgeEntry(Base):
+    """One entry of the lexicon (REQ-016, D-090): a concept explained in general terms, without names."""
+    __tablename__ = "knowledge_entries"
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    title: Mapped[str] = mapped_column(String(120), unique=True)
+    definition: Mapped[str] = mapped_column(String(300), default="", server_default="")
+    from_conversations: Mapped[str] = mapped_column(Text, default="", server_default="")  # "Aus den Gesprächen"
+    from_claude: Mapped[str] = mapped_column(Text, default="", server_default="")  # "Ergänzt von Claude"
+    # The recording the lexicon run created it from: at most 3 new entries per recording (criterion 9).
+    created_from_id: Mapped[Optional[int]] = mapped_column(ForeignKey("recordings.id", ondelete="SET NULL"),
+                                                           nullable=True, index=True)
+    updated_by: Mapped[str] = mapped_column(String(10), default="claude", server_default="claude")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class KnowledgeAlias(Base):
+    """Another name of a lexicon entry: an abbreviation, the English or German form, another spelling."""
+    __tablename__ = "knowledge_aliases"
+    __table_args__ = (UniqueConstraint("entry_id", "alias"),)
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    entry_id: Mapped[int] = mapped_column(ForeignKey("knowledge_entries.id", ondelete="CASCADE"), index=True)
+    alias: Mapped[str] = mapped_column(String(120))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class KnowledgeSource(Base):
+    """A recording that contributed to a lexicon entry."""
+    __tablename__ = "knowledge_sources"
+    __table_args__ = (UniqueConstraint("entry_id", "recording_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    entry_id: Mapped[int] = mapped_column(ForeignKey("knowledge_entries.id", ondelete="CASCADE"), index=True)
+    recording_id: Mapped[int] = mapped_column(ForeignKey("recordings.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class KnowledgeExcluded(Base):
+    """A title the owner does not want in the lexicon again (criterion 15)."""
+    __tablename__ = "knowledge_excluded"
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    title: Mapped[str] = mapped_column(String(120), unique=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class KnowledgeCatchupEvent(Base):
+    """The owner started ("start") or stopped ("stop") the lexicon catch-up (criterion 17); the last row counts."""
+    __tablename__ = "knowledge_catchup_events"
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    action: Mapped[str] = mapped_column(String(8))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -445,6 +500,17 @@ def _migrate_009_person_profiles_agreements(conn):
         conn.execute(sqltext("ALTER TABLE IF EXISTS person_profiles ADD COLUMN IF NOT EXISTS agreements TEXT NOT NULL DEFAULT '';"))
 
 
+def _migrate_010_recordings_knowledge_at(conn):
+    if conn.dialect.name == "postgresql":
+        conn.execute(sqltext("ALTER TABLE IF EXISTS recordings ADD COLUMN IF NOT EXISTS knowledge_at TIMESTAMP WITH TIME ZONE;"))
+
+
+def _migrate_011_analysis_runs_kind(conn):
+    if conn.dialect.name == "postgresql":
+        conn.execute(sqltext(
+            "ALTER TABLE IF EXISTS analysis_runs ADD COLUMN IF NOT EXISTS kind VARCHAR(16) NOT NULL DEFAULT 'analysis';"))
+
+
 MIGRATIONS: list = [
     ("001_recordings_discarded_at", _migrate_001_recordings_discarded_at),
     ("002_recordings_analyzed_at", _migrate_002_recordings_analyzed_at),
@@ -455,6 +521,8 @@ MIGRATIONS: list = [
     ("007_sync_requests_finished", _migrate_007_sync_requests_finished),
     ("008_plaud_sessions_rejected", _migrate_008_plaud_sessions_rejected),
     ("009_person_profiles_agreements", _migrate_009_person_profiles_agreements),
+    ("010_recordings_knowledge_at", _migrate_010_recordings_knowledge_at),
+    ("011_analysis_runs_kind", _migrate_011_analysis_runs_kind),
 ]
 
 # Advisory lock key: serialises schema setup when several replicas start at
