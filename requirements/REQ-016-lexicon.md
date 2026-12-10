@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | DRAFT |
+| **Status** | APPROVED (owner's yes in chat, 2026-12-10, developer mode) |
 | **Date** | 2026-12-10 |
 | **Requested by** | Dennis Winter |
-| **Implemented in** | — |
+| **Implemented in** | — (branch `claude/req-016-lexicon`) |
 | **Related decisions** | D-017, D-032, D-057, D-062, D-072, D-079, D-082, D-088, D-089, D-090 |
 | **Supersedes / superseded by** | — |
 
@@ -26,7 +26,7 @@
 below.)
 
 **Scope.** `.claude/project.md` says the REQ-006 routine is the only analysis. This requirement adds a second one.
-Approving it amends that non-goal to name the lexicon run; everything else in the non-goal stays.
+With the approval that non-goal names the lexicon run too; everything else in the non-goal stays.
 
 ## Goal
 

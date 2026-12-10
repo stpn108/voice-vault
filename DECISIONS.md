@@ -1047,7 +1047,7 @@ Referenced from `CLAUDE.md` — Claude Code must know and maintain this log.
 | **Rejected alternatives** | (A) a one-off command (`docker compose run … redact_existing.py`), as the draft said: the owner prefers a page; (B) `people_admin.rename_person` per person: its task log would keep "'Anna Becker' renamed to 'Anna B.'"; (C) a migration: it would run without the owner seeing the numbers, and depends on `.env`; (D) plain `VACUUM`: marks the space reusable but leaves the old bytes in place. |
 | **Status** | **FINAL** |
 
-### D-090: A lexicon of general knowledge, kept by a run of its own, with a duplicate filter on names before every write (TENTATIVE)
+### D-090: A lexicon of general knowledge, kept by a run of its own, with a duplicate filter on names before every write (FINAL)
 
 | | |
 |---|---|
@@ -1056,4 +1056,4 @@ Referenced from `CLAUDE.md` — Claude Code must know and maintain this log.
 | **In plain words** | A lexicon explains the expert subjects of your conversations, without names. A second run fills it and first checks whether the subject already has an entry under another name. |
 | **Reasoning** | Owner request. Topics show that a match on the exact name plus a line in the prompt lets near-duplicates through; for a lexicon names vary even more (abbreviations, English and German). Showing the whole list costs little at a few hundred entries and lets the model match by meaning; the hard check catches what it misses. A run of its own keeps the to-do routine's prompt and budget as they are, and a failure in one does not hold back the other. Keeping Claude's own explanation apart from what was said keeps misheard or wrong statements from turning into facts. |
 | **Rejected alternatives** | (A) more steps in the to-do routine: a longer prompt, a shared budget, failures coupled; (B) embeddings and vector search: Anthropic offers no embeddings, so conversation content would go to another external service, against the purpose of the project, and the number of entries does not need it; (C) the prompt alone, as for topics: lets near-duplicates through; (D) one explanation text: mixes the conversations with Claude's knowledge; (E) using the topics: they are work threads with a timeline per recording and person; (F) the name "Glossar": taken by the spellings (D-062); (G) Claude merging duplicates itself: a wrong merge would lose content without the owner seeing it; (H) a catch-up that starts by itself: the owner decides when the one-off cost falls; (I) the older recordings mixed into the runs oldest first without priority for new ones: new recordings would wait behind the whole backlog. |
-| **Status** | **TENTATIVE** (FINAL when REQ-016 is approved) |
+| **Status** | **FINAL** (REQ-016 approved 2026-12-10) |

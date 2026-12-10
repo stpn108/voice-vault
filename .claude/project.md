@@ -34,7 +34,7 @@ explicitly out of scope, so a request that lands here is escalated instead
 of built:
 
 - NOT a Plaud replacement: the UI only shows, searches and deletes stored recordings (REQ-002)
-- NOT a general processing pipeline: the only analysis is the REQ-006 routine, which the app runs itself through the Claude API (REQ-007, D-072); no other summarising, tagging or analysis of recordings here
+- NOT a general processing pipeline: the only analyses are the REQ-006 routine, which the app runs itself through the Claude API (REQ-007, D-072), and the lexicon run (REQ-016, D-090); no other summarising, tagging or analysis of recordings here
 - NOT an audio archive: audio is exported only when an explicit flag is set, default off
 - NOT built on plaud-tools: only a minimal own client with the endpoints needed
 - NOT multi-account or multi-tenant: one Plaud account, one Google account
