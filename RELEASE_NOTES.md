@@ -2,6 +2,17 @@
 
 User-facing changes, newest first. Rules: `.claude/release-notes.md`.
 
+## v0.68 — 2026-12-10
+
+- **DE:** Neu in der Kopfleiste: „Lexikon“. Claude erklärt dort Fachbegriffe aus Deinen Gesprächen allgemein und ohne Namen, mit dem, was gesagt wurde, und getrennt davon dem, was Claude ergänzt.
+- **EN:** New in the top bar: "Lexicon". Claude explains expert terms from your conversations there in general terms and without names, with what was said and, set apart, what Claude adds.
+- **DE:** Jede neue Aufnahme ergänzt bestehende Einträge, statt einen Begriff unter anderem Namen ein zweites Mal anzulegen.
+- **EN:** Each new recording adds to existing entries instead of creating a term a second time under another name.
+- **DE:** Einträge kannst Du bearbeiten, zusammenführen und löschen; gelöschte Begriffe lassen sich dauerhaft ausschließen.
+- **EN:** You can edit, merge and delete entries; deleted terms can be excluded for good.
+- **DE:** Unter „Verwaltung → Lexikon nachholen“ kommen auch die älteren Aufnahmen ins Lexikon, wenn Du es startest.
+- **EN:** "Administration → Lexicon catch-up" adds the older recordings to the lexicon once you start it.
+
 ## v0.65 — 2026-12-02
 
 - **DE:** Der Name Deiner Firma landet nicht mehr in der Datenbank: Jede Schreibweise, die Du in der `.env` unter `REDACT_TERMS` einträgst, wird vor dem Speichern zu „[Firma]“, auch in dem, was Claude oder Du schreibst.

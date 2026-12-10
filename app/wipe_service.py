@@ -1,8 +1,8 @@
 """
 Deleting all data in one go (REQ-011, D-079). Every kept recording is discarded the way "Verwerfen" does it,
 so its row stays as a tombstone: the import does not fetch it again and the deletion at Plaud goes on.
-Everything built from the recordings is deleted. The Plaud login, the OAuth tokens, the sync requests and
-the analysis log stay, so the import keeps running.
+Everything built from the recordings is deleted, the lexicon included. The Plaud login, the OAuth tokens, the
+sync requests, the analysis log and the lexicon catch-up log stay, so the import keeps running.
 """
 import datetime as dt
 import logging
@@ -11,16 +11,17 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 import recording_service
-from database import (Digest, ExcludedPerson, GlossaryAlias, GlossarySuggestion, GlossaryTerm, MindmapNode,
-                      PersonMapNode, PersonProfile, PersonTopicHidden, PersonTopicNote, Recording, TextVersion, Todo,
-                      TodoEvent, TodoLink, Topic, TopicNote)
+from database import (Digest, ExcludedPerson, GlossaryAlias, GlossarySuggestion, GlossaryTerm, KnowledgeAlias,
+                      KnowledgeEntry, KnowledgeExcluded, KnowledgeSource, MindmapNode, PersonMapNode, PersonProfile,
+                      PersonTopicHidden, PersonTopicNote, Recording, TextVersion, Todo, TodoEvent, TodoLink, Topic,
+                      TopicNote)
 
 log = logging.getLogger(__name__)
 
 # Children before their parents, so the foreign keys hold on Postgres.
 WIPED_TABLES = (TodoLink, TodoEvent, Todo, TopicNote, PersonTopicNote, PersonTopicHidden, Topic, MindmapNode,
                 PersonMapNode, PersonProfile, ExcludedPerson, Digest, TextVersion, GlossaryAlias, GlossarySuggestion,
-                GlossaryTerm)
+                GlossaryTerm, KnowledgeSource, KnowledgeAlias, KnowledgeEntry, KnowledgeExcluded)
 
 
 def _kept_recordings():

@@ -19,9 +19,9 @@ import redaction
 import redaction_admin
 import todo_service as svc
 import webapp
-from database import (Base, ExcludedPerson, GlossaryAlias, GlossarySuggestion, GlossaryTerm, PersonMapNode,
-                      PersonProfile, PersonTopicHidden, PersonTopicNote, Recording, Segment, ShortName, Todo,
-                      TodoEvent, Topic)
+from database import (Base, ExcludedPerson, GlossaryAlias, GlossarySuggestion, GlossaryTerm, KnowledgeAlias,
+                      KnowledgeEntry, KnowledgeExcluded, PersonMapNode, PersonProfile, PersonTopicHidden,
+                      PersonTopicNote, Recording, Segment, ShortName, Todo, TodoEvent, Topic)
 from import_service import ImportStats, import_recording, run_import, speakers_named_enough
 from llm_client import SYSTEM_PROMPT
 from tests.helpers import add_recording
@@ -334,6 +334,13 @@ def old_data(session_factory):
         glossary_admin.add_term(s, "Mühlental Bank", aliases="Mühlenthal Bang")
         glossary_admin.add_term(s, "Prokura")
         s.add(GlossarySuggestion(wrong="Becka", right="Becker", source="test"))
+        core = KnowledgeEntry(title="Kernbankensystem", definition="Bei Mühlental Bank das zentrale System",
+                              from_conversations="Frau Becker erklärte es", from_claude="Auch MTB nutzt eins")
+        s.add_all([core, KnowledgeEntry(title="Mühlental Bank Datenplattform"), KnowledgeEntry(title="MTB Datenplattform"),
+                   KnowledgeExcluded(title="Mühlental Bank Intern")])
+        s.flush()
+        s.add_all([KnowledgeAlias(entry_id=core.id, alias="MTB Kernbank"),
+                   KnowledgeAlias(entry_id=core.id, alias="Mühlental Bank Kernbank")])
         s.commit()
 
 
@@ -368,6 +375,20 @@ def test_req_012_and_req_015_the_cleanup_rewrites_every_table(session_factory, o
         stored = all_text(s)
         for name in ("Becker", "becker", "Braun", "Brandt", "Schmidt", "ühlental", "MTB"):
             assert name not in stored, name
+
+
+def test_req_016_the_cleanup_rewrites_the_lexicon_and_deletes_no_entry(session_factory, old_data):
+    with session_factory() as s:
+        counts = redaction_admin.cleanup(s, BOTH, apply=True)
+    assert counts["knowledge"] == 6  # three entries, two other names (one collides and goes), one excluded title
+    with session_factory() as s:
+        assert sorted(s.scalars(select(KnowledgeEntry.title))) == \
+            ["Kernbankensystem", "[Firma] Datenplattform", "[Firma] Datenplattform (2)"]
+        core = s.scalar(select(KnowledgeEntry).where(KnowledgeEntry.title == "Kernbankensystem"))
+        assert (core.definition, core.from_conversations, core.from_claude) == \
+            ("Bei [Firma] das zentrale System", "Frau B. erklärte es", "Auch [Firma] nutzt eins")
+        assert s.scalars(select(KnowledgeAlias.alias)).all() == ["[Firma] Kernbank"]
+        assert s.scalars(select(KnowledgeExcluded.title)).all() == ["[Firma] Intern"]
 
 
 def test_req_015_an_excluded_person_stays_excluded_after_the_cleanup(session_factory, old_data):

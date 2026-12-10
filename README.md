@@ -121,6 +121,23 @@ SELECT date(started_at), status, count(*) FROM analysis_runs GROUP BY 1, 2 ORDER
 SELECT date(ts_utc), sum(input_tokens), sum(cache_read_tokens), sum(output_tokens) FROM llm_traces GROUP BY 1 ORDER BY 1 DESC;
 ```
 
+## Lexicon (REQ-016, D-090)
+
+A second run after the analysis fills the page "Lexikon" (`/knowledge`): expert terms from the conversations,
+explained in general terms and without names. It takes recordings the analysis has marked analyzed, at most
+`KNOWLEDGE_MAX_RECORDINGS` (default 5) per run, with at most `KNOWLEDGE_MAX_REQUESTS` (default 20) requests, on
+`ANALYSIS_MODEL` and `ANALYSIS_EFFORT`. Its instructions are `KNOWLEDGE_PROMPT` in `app/llm_client.py`, its tools
+`app/knowledge_tools.py`. It runs whenever `ANTHROPIC_API_KEY` is set; `KNOWLEDGE_ENABLED=false` switches it off.
+Before every new entry the names are checked against all titles and other names (`knowledge_service.py`). Older
+recordings come in only after "Verwaltung → Lexikon nachholen" (`/admin/knowledge`) is started there.
+
+```sql
+-- tokens per day, analysis and lexicon apart
+SELECT date(ts_utc), call_type, sum(input_tokens), sum(output_tokens) FROM llm_traces GROUP BY 1, 2 ORDER BY 1 DESC;
+-- share of entries with at least two sources
+SELECT avg(CASE WHEN n >= 2 THEN 1.0 ELSE 0 END) FROM (SELECT count(*) AS n FROM knowledge_sources GROUP BY entry_id) s;
+```
+
 ## Company name and surnames (REQ-012, REQ-015, D-082, D-088, D-089)
 
 Two settings in `.env`, read by `app` and `web`; restart both after a change (`docker compose up -d app web`):

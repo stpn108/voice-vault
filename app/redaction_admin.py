@@ -12,19 +12,20 @@ from sqlalchemy import delete, func, select, text as sqltext, update
 from sqlalchemy.orm import Session
 
 import redaction
-from database import (Digest, ExcludedPerson, GlossaryAlias, GlossarySuggestion, GlossaryTerm, PersonMapNode,
-                      PersonProfile, PersonTopicHidden, PersonTopicNote, Recording, Segment, ShortName, TextVersion,
-                      Todo, TodoEvent, Topic, TopicNote)
+from database import (Digest, ExcludedPerson, GlossaryAlias, GlossarySuggestion, GlossaryTerm, KnowledgeAlias,
+                      KnowledgeEntry, KnowledgeExcluded, PersonMapNode, PersonProfile, PersonTopicHidden,
+                      PersonTopicNote, Recording, Segment, ShortName, TextVersion, Todo, TodoEvent, Topic, TopicNote)
 
 log = logging.getLogger(__name__)
 
 TEXT, NAME, NAMES, KEY, JSON = "text", "name", "names", "key", "json"
 # Shown in this order on the confirmation page; the keys are the string suffixes in strings.py.
 TABLES = ("people", "recordings", "segments", "todos", "todo_events", "topics", "topic_notes", "person_profiles",
-          "person_notes", "excluded_people", "digests", "text_versions", "glossary")
+          "person_notes", "excluded_people", "digests", "text_versions", "glossary", "knowledge")
 VACUUMED = ("short_names", "recordings", "segments", "todos", "todo_events", "topics", "topic_notes",
             "person_profiles", "person_topic_notes", "person_topic_hidden", "person_map_nodes", "excluded_people",
-            "digests", "text_versions", "glossary_terms", "glossary_aliases", "glossary_suggestions")
+            "digests", "text_versions", "glossary_terms", "glossary_aliases", "glossary_suggestions",
+            "knowledge_entries", "knowledge_aliases", "knowledge_excluded")
 
 
 def _key_name(key: str) -> str:
@@ -144,6 +145,28 @@ class _Run:
                 self.counts["glossary"] += 1
         self.session.flush()
 
+    def knowledge(self) -> None:
+        """Lexicon titles are unique like topic names: a title that is taken gets " (2)", no entry is deleted
+        (D-090). Other names and excluded titles that collide go, the other one wins."""
+        texts = ("title", "definition", "from_conversations", "from_claude")
+        rows = self.session.execute(select(KnowledgeEntry.id, *(getattr(KnowledgeEntry, c) for c in texts))).all()
+        titles = {row.title.lower() for row in rows}
+        for row in rows:
+            values = {c: self.change(TEXT, getattr(row, c)) for c in texts}
+            values = {c: v for c, v in values.items() if v != getattr(row, c)}
+            if not values:
+                continue
+            if "title" in values:
+                candidate, number = values["title"], 2
+                while candidate.lower() in titles:
+                    candidate, number = f"{values['title']} ({number})", number + 1
+                titles.add(candidate.lower())
+                values["title"] = candidate
+            self.session.execute(update(KnowledgeEntry).where(KnowledgeEntry.id == row.id).values(**values))
+            self.counts["knowledge"] += 1
+        self.rewrite("knowledge", KnowledgeAlias, {"alias": TEXT}, unique=("entry_id", "alias"))
+        self.rewrite("knowledge", KnowledgeExcluded, {"title": TEXT}, unique=("title",))
+
 
 def cleanup(session: Session, privacy: redaction.Settings, apply: bool) -> dict:
     """Rows changed per table (TABLES). With `apply` the changes are committed, else rolled back."""
@@ -171,6 +194,7 @@ def cleanup(session: Session, privacy: redaction.Settings, apply: bool) -> dict:
     run.rewrite("digests", Digest, {"body": TEXT})
     run.rewrite("text_versions", TextVersion, {"body": TEXT})
     run.glossary()
+    run.knowledge()
     counts = {label: run.counts[label] for label in TABLES}
     if not apply:
         session.rollback()

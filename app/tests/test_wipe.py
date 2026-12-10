@@ -8,8 +8,9 @@ from sqlalchemy import func, select
 
 import webapp
 import wipe_service
-from database import (AnalysisRun, Digest, ExcludedPerson, GlossaryAlias, GlossarySuggestion, GlossaryTerm, LlmTrace,
-                      MindmapNode, OAuthCode, OAuthToken, PersonMapNode, PersonProfile, PersonTopicHidden,
+from database import (AnalysisRun, Digest, ExcludedPerson, GlossaryAlias, GlossarySuggestion, GlossaryTerm,
+                      KnowledgeAlias, KnowledgeCatchupEvent, KnowledgeEntry, KnowledgeExcluded, KnowledgeSource,
+                      LlmTrace, MindmapNode, OAuthCode, OAuthToken, PersonMapNode, PersonProfile, PersonTopicHidden,
                       PersonTopicNote, PlaudSession, Recording, Segment, SyncRequest, TextVersion, Todo, TodoEvent,
                       TodoLink, Topic, TopicNote)
 from tests.helpers import add_recording
@@ -18,8 +19,8 @@ T = dt.datetime(2026, 11, 24, 9, 0, tzinfo=dt.timezone.utc)
 
 BUILT_FROM_RECORDINGS = [Todo, TodoLink, TodoEvent, Topic, TopicNote, PersonProfile, PersonTopicNote, PersonTopicHidden,
                          ExcludedPerson, MindmapNode, PersonMapNode, Digest, TextVersion, GlossaryTerm, GlossaryAlias,
-                         GlossarySuggestion]
-KEPT = [PlaudSession, OAuthCode, OAuthToken, SyncRequest, AnalysisRun, LlmTrace]
+                         GlossarySuggestion, KnowledgeEntry, KnowledgeAlias, KnowledgeSource, KnowledgeExcluded]
+KEPT = [PlaudSession, OAuthCode, OAuthToken, SyncRequest, AnalysisRun, LlmTrace, KnowledgeCatchupEvent]
 
 
 def _fill(session):
@@ -38,7 +39,9 @@ def _fill(session):
     session.add(run)
     session.flush()
     term = GlossaryTerm(canonical="Plaud")
-    session.add(term)
+    entry = KnowledgeEntry(title="Retrieval Augmented Generation", definition="Suche plus Sprachmodell",
+                           created_from_id=first.id)
+    session.add_all([term, entry])
     session.flush()
     session.add_all([
         TodoLink(low_id=tasks[0].id, high_id=tasks[1].id),
@@ -54,6 +57,10 @@ def _fill(session):
         TextVersion(kind="digest", ref="2026-11-24", body="ältere Fassung", saved_at=T),
         GlossaryAlias(term_id=term.id, alias="Plot"),
         GlossarySuggestion(wrong="Plod", right="Plaud"),
+        KnowledgeAlias(entry_id=entry.id, alias="RAG"),
+        KnowledgeSource(entry_id=entry.id, recording_id=first.id),
+        KnowledgeExcluded(title="Blockchain"),
+        KnowledgeCatchupEvent(action="start"),
         PlaudSession(id=1, access_token="access", refresh_token="refresh"),
         OAuthCode(code_hash="c" * 64, redirect_uri="https://claude.ai/cb", code_challenge="x", expires_at=T),
         OAuthToken(token_hash="h" * 64, kind="access", family_id="f", expires_at=T),
@@ -97,8 +104,10 @@ def test_req_011_wipe_keeps_login_and_logs(filled, model):
 
 def test_req_011_counts_name_what_a_wipe_takes_and_nothing_after_it(filled):
     found = wipe_service.counts(filled)
-    shown = {k: found[k] for k in ("recordings", "todos", "topics", "person_profiles", "digests", "glossary_terms")}
-    assert shown == {"recordings": 2, "todos": 2, "topics": 1, "person_profiles": 1, "digests": 1, "glossary_terms": 1}
+    shown = {k: found[k] for k in ("recordings", "todos", "topics", "person_profiles", "digests", "glossary_terms",
+                                   "knowledge_entries")}
+    assert shown == {"recordings": 2, "todos": 2, "topics": 1, "person_profiles": 1, "digests": 1, "glossary_terms": 1,
+                     "knowledge_entries": 1}
     wipe_service.wipe_all(filled, T)
     assert not any(wipe_service.counts(filled).values())
 
@@ -131,7 +140,7 @@ def test_req_011_confirm_page_lists_the_numbers_and_deletes_nothing(client, sess
     html = response.text
     assert response.status_code == 200 and "Wirklich alle Daten löschen?" in html
     assert all(line in html for line in ("Aufnahmen: 2 ", "Aufgaben: 2,", "Themen: 1,", "Personenprofile: 1,",
-                                         "Tagesübersichten: 1<", "Schreibweisen: 1,"))
+                                         "Tagesübersichten: 1<", "Schreibweisen: 1,", "Lexikoneinträge: 1,"))
     assert "Plaud-Anmeldung" in html and "Ja, alles endgültig löschen" in html and 'href="/admin">Abbrechen' in html
     with session_factory() as s:
         assert _rows(s, Todo) == 2 and _rows(s, Segment) == 5
