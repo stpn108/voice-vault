@@ -30,6 +30,7 @@ def db_session():
     database.Base.metadata.create_all(test_engine)
     with Session(test_engine) as session:
         yield session
+    test_engine.dispose()  # frees the in-memory database; the test container's memory is limited (D-071)
 
 
 @pytest.fixture
@@ -41,7 +42,8 @@ def session_factory():
         poolclass=StaticPool,
     )
     database.Base.metadata.create_all(test_engine)
-    return lambda: Session(test_engine)
+    yield lambda: Session(test_engine)
+    test_engine.dispose()
 
 
 @pytest.fixture(autouse=True)

@@ -1068,3 +1068,14 @@ Referenced from `CLAUDE.md` — Claude Code must know and maintain this log.
 | **Reasoning** | Owner request. The import polls every 10 minutes, the analysis can follow about 10 minutes later and the recording is then deleted at Plaud, so a rename there can come too late. Holding only the analysis closes that gap without leaving content at Plaud longer. The task routine would turn descriptions of someone's duties into the owner's tasks, and the lexicon refuses company matters, so neither can write a handover. |
 | **Rejected alternatives** | (A) only `#doku` in the title: a race against the poll; (B) every solo recording is documentation: spoken to-do notes have one speaker too; (C) holding the import: content stays at Plaud longer, against the purpose of the project; (D) waiting without a limit: spoken tasks would be left lying; (E) analysing at once and undoing it later: changes to topics, profiles and the lexicon cannot be undone cleanly; (F) further steps in the task routine: longer prompt, shared budget, failures coupled (as D-090); (G) the model drawing the mind map: a second structure that could differ from the chapters; (H) putting the company name back in when copying or printing: the owner wants a reader to see that the information was handled with care. |
 | **Status** | **FINAL** (REQ-017 approved 2026-12-22) |
+
+### D-092: The test fixtures close their databases; the memory limit of the test container stays (FINAL)
+
+| | |
+|---|---|
+| **Date** | 2026-12-22 |
+| **Decision** | `db_session` and `session_factory` in `app/tests/conftest.py` call `dispose()` on their engine after each test. `mem_limit` of `app-tests` stays at 1280m (D-071). A test that reads files outside `app/` is skipped where they are missing: the test container mounts only `app/`, the CI checkout has them. |
+| **In plain words** | Every test left its small database in memory. With more tests this no longer fitted, and a deploy stopped. Now each test cleans up. |
+| **Reasoning** | The deploy of v0.69 failed with "node down: Not properly terminated", as in D-071. Measured on the full suite with 4 workers: 1260 MB at 1572 tests, 1405 MB at 1730 tests, 834 MB at 1730 tests with the engines disposed. |
+| **Rejected alternatives** | (A) a higher limit: the memory would keep growing with every test; (B) fewer workers: slower, and the same growth. |
+| **Status** | **FINAL** |

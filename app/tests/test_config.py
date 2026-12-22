@@ -5,6 +5,7 @@ import pytest
 
 from config import load_config
 
+REPO = Path(__file__).resolve().parents[2]
 ENV_KEYS = ["PLAUD_DELETE_ENABLED", "STORE_AUDIO", "MIN_AGE_MINUTES", "IMPORT_INTERVAL_MINUTES",
             "PERMANENT_DELETE_AFTER_HOURS", "TOKEN_WARN_DAYS", "MIN_SPEAKERS_NAMED_PERCENT",
             "SPEAKER_NAMING_WAIT_DAYS", "ANTHROPIC_API_KEY", "ANALYSIS_MODEL", "ANALYSIS_EFFORT",
@@ -74,8 +75,9 @@ def test_req_007_unknown_effort_stops_the_start(monkeypatch, value):
     ("KNOWLEDGE_ENABLED", "true"), ("KNOWLEDGE_MAX_RECORDINGS", "5"), ("KNOWLEDGE_MAX_REQUESTS", "20"),
     ("DOCUMENTATION_ENABLED", "true"), ("DOCUMENTATION_MAX_REQUESTS", "40"), ("SOLO_DECISION_HOURS", "24"),
 ])
+@pytest.mark.skipif(not (REPO / "docker-compose.yml").exists(),
+                    reason="the test container mounts only app/; the CI checkout has the file")
 def test_req_016_and_req_017_settings_reach_the_app_container(name, default):
-    root = Path(__file__).resolve().parents[2]
-    app_service = (root / "docker-compose.yml").read_text(encoding="utf-8").split("\n  app:\n")[1].split("healthcheck:")[0]
+    app_service = (REPO / "docker-compose.yml").read_text(encoding="utf-8").split("\n  app:\n")[1].split("healthcheck:")[0]
     assert f"      {name}: ${{{name}:-{default}}}\n" in app_service
-    assert f"\n{name}={default}\n" in (root / ".env.example").read_text(encoding="utf-8")
+    assert f"\n{name}={default}\n" in (REPO / ".env.example").read_text(encoding="utf-8")
