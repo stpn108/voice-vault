@@ -155,9 +155,10 @@ The examples use invented content.
 17. **Handing over.**
     Given a document, then "Kopieren" puts it into the clipboard as Markdown and "Drucken" opens a print view without
     navigation, from which the browser makes a PDF. Both hold title, overview and chapters; the open questions only if
-    the owner ticks them. In both, "[Firma]" is replaced by the first entry of `REDACT_TERMS`; what is stored keeps the
-    placeholder. Shortened surnames stay short. The page tells the owner this before he copies.
-    Example: "[Firma] nutzt das CRM" → in the copy "Mühlental Bank nutzt das CRM".
+    the owner ticks them. Both keep "[Firma]" and the shortened surnames exactly as stored, and end with one line that
+    says so: "Firmenname und Nachnamen sind in diesem Dokument bewusst ersetzt oder gekürzt." The line is left out when
+    neither `REDACT_TERMS` nor `REDACT_KEY` is set.
+    Example: "[Firma] nutzt das CRM" → the copy says "[Firma] nutzt das CRM".
 
 18. **The rules for stored text apply.**
     Every write of Claude and of the owner gets glossary spellings (D-062, Claude's only), the company placeholder and
@@ -169,7 +170,9 @@ The examples use invented content.
 - Recognising by itself whether a solo recording is documentation; the owner decides.
 - Taking a recording back out of a document once it is worked in: its content is spread over chapters, the owner edits them.
 - Undoing topic notes, profile changes and lexicon entries of a recording that became documentation later.
-- Restoring full surnames: only fingerprints of them are stored (D-088).
+- Putting the company name or full surnames back in, also not in the copy or the print view.
+- Numbered placeholders for several companies ("[Firma 2]"): the app replaces only the names in `REDACT_TERMS`, all as
+  "[Firma]" (REQ-012); names of other companies are stored as spoken.
 - Sharing a document through a link, access for others, export as Word file.
 - Audio, screenshots and attachments in a document.
 - Editing the mind map itself or saving positions; it follows the chapters.
@@ -189,7 +192,7 @@ The examples use invented content.
 |------|----------|--------|
 | 2026-12-22 | What if the title is not changed before the next poll? | Solo recordings wait for a decision, 24 hours at most (owner: "schreib REQ-017 so als Entwurf"). |
 | 2026-12-22 | Should every solo recording be imported without waiting for a speaker name, not only `#doku`? Otherwise one that Plaud labels "Speaker 1" is held at Plaud for up to 7 days before the app can ask. | Open. Claude's proposal: yes, a name adds nothing with a single speaker. Changes D-023 and D-024 for these recordings. |
-| 2026-12-22 | Which company name goes into the copy? | Open. Claude's proposal: the first entry of `REDACT_TERMS`, so the owner puts the official spelling first in `.env`. |
+| 2026-12-22 | Which company name goes into the copy? | None: the placeholder stays, so that a reader sees the information was handled with care (owner: "Lass Platzhalter drin. Ich will, dass man sieht, dass es nicht, dass das sinnvoll mit den Informationen umgegangen wurde."). |
 
 ## Tests
 
