@@ -14,6 +14,8 @@ User-facing changes, newest first. Rules: `.claude/release-notes.md`.
 - **EN:** Every recording's page has "Use as documentation", also later on. You can drop open tasks that came from it in the same step.
 - **DE:** Du kannst jedes Kapitel ändern, verschieben und löschen und die Dokumentation kopieren oder drucken. „[Firma]“ und gekürzte Nachnamen bleiben darin stehen.
 - **EN:** You can change, move and delete every chapter and copy or print the documentation. "[Firma]" and shortened surnames stay in it.
+- **DE:** Lexikon und Dokumentation lassen sich jetzt über die `.env` begrenzen oder abschalten. Beim Lexikon hatten diese Einstellungen bisher keine Wirkung.
+- **EN:** Lexicon and documentation can now be limited or switched off in `.env`. For the lexicon these settings had no effect until now.
 
 ## v0.68 — 2026-12-10
 

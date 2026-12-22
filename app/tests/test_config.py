@@ -1,4 +1,6 @@
 """Configuration defaults (REQ-001): safe by default."""
+from pathlib import Path
+
 import pytest
 
 from config import load_config
@@ -66,3 +68,14 @@ def test_req_007_unknown_effort_stops_the_start(monkeypatch, value):
     monkeypatch.setenv("ANALYSIS_EFFORT", value)
     with pytest.raises(ConfigError):
         load_config()
+
+
+@pytest.mark.parametrize("name, default", [
+    ("KNOWLEDGE_ENABLED", "true"), ("KNOWLEDGE_MAX_RECORDINGS", "5"), ("KNOWLEDGE_MAX_REQUESTS", "20"),
+    ("DOCUMENTATION_ENABLED", "true"), ("DOCUMENTATION_MAX_REQUESTS", "40"), ("SOLO_DECISION_HOURS", "24"),
+])
+def test_req_016_and_req_017_settings_reach_the_app_container(name, default):
+    root = Path(__file__).resolve().parents[2]
+    app_service = (root / "docker-compose.yml").read_text(encoding="utf-8").split("\n  app:\n")[1].split("healthcheck:")[0]
+    assert f"      {name}: ${{{name}:-{default}}}\n" in app_service
+    assert f"\n{name}={default}\n" in (root / ".env.example").read_text(encoding="utf-8")

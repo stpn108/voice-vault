@@ -151,8 +151,7 @@ Recordings in which only one person speaks can become a structured document, for
 A run of its own works one recording at a time into its document, at most `DOCUMENTATION_MAX_REQUESTS` (default 40)
 requests, on `ANALYSIS_MODEL` and `ANALYSIS_EFFORT`. Its instructions are `DOCUMENTATION_PROMPT` in `app/llm_client.py`,
 its tools `app/documentation_tools.py`. It runs whenever `ANTHROPIC_API_KEY` is set; `DOCUMENTATION_ENABLED=false`
-switches it off, and then no recording waits for a choice. `docker-compose.yml` does not pass these three settings to
-the `app` service yet, so in Docker the defaults apply.
+switches it off, and then no recording waits for a choice.
 
 ```sql
 -- documents with at least two recordings worked in
