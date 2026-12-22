@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}{{ t("ui_nav_documents") }}{% endblock %}
+{% block content %}
+{# Every documentation, the one changed last first (REQ-017 criterion 14). #}
+<div class="head" style="margin-top:1.6rem"><h1>{{ t("ui_nav_documents") }}</h1></div>
+<p class="muted" style="font-size:.9rem;margin-top:-.4rem">{{ t("ui_doc_intro") }}</p>
+{% if rows %}
+<div class="list">
+  {% for row in rows %}
+  <a class="item" href="/documents/{{ row.document.id }}">
+    <div class="item-main">
+      <div class="item-title">{{ row.document.title }}</div>
+      <div class="item-meta">{{ t("ui_doc_counts", chapters=row.chapters, questions=row.open_questions) }}</div>
+    </div>
+    <span class="muted" style="font-size:.82rem;white-space:nowrap">{{ row.document.updated_at | localtime }}</span>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card empty">{{ t("ui_doc_empty") }}</div>
+{% endif %}
+{% endblock %}

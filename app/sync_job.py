@@ -8,6 +8,7 @@ from typing import Callable
 
 from sqlalchemy.orm import Session
 
+import documentation_intake
 import redaction
 from config import Config
 from deletion_service import run_deletion
@@ -71,7 +72,7 @@ class SyncJob:
             self.check_token()
             imported = run_import(self._session_factory, self._client, self._now_fn,
                                   self._cfg.min_speakers_named_percent, self._cfg.speaker_naming_wait_days,
-                                  redaction.settings(self._cfg))
+                                  redaction.settings(self._cfg), documentation_intake.solo_hours(self._cfg))
             new_recordings = imported.imported
             self._count_failures(imported.failed > 0)
             run_deletion(self._session_factory, self._client, self._cfg, self._now_fn, imported)

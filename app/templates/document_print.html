@@ -1,0 +1,36 @@
+<!doctype html>
+{# The document without navigation, to print or save as PDF (REQ-017 criterion 17). #}
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ view.document.title }}</title>
+<style>
+  body { font: 11pt/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #111; background: #fff; max-width: 46rem; margin: 2rem auto; padding: 0 1.25rem; }
+  h1 { font-size: 20pt; line-height: 1.2; } h2 { font-size: 15pt; margin: 1.8rem 0 .5rem; } h3 { font-size: 12pt; margin: 1.2rem 0 .4rem; }
+  h1, h2, h3 { break-after: avoid; } li, tr { break-inside: avoid; }
+  table { border-collapse: collapse; } th, td { border: 1px solid #bbb; padding: .25rem .5rem; text-align: left; vertical-align: top; }
+  .closing { margin-top: 2rem; padding-top: .7rem; border-top: 1px solid #bbb; color: #555; font-size: 9.5pt; }
+  button { font: inherit; padding: .4rem 1rem; } @media print { .no-print { display: none; } body { margin: 0; max-width: none; padding: 0; } }
+</style>
+</head>
+<body>
+<p class="no-print"><button type="button" data-print>{{ t("ui_doc_print") }}</button></p>
+<h1>{{ view.document.title }}</h1>
+{{ view.document.overview | md }}
+{% for area in view.areas %}
+<h2>{{ area.number }} {{ area.chapter.title }}</h2>
+{{ area.chapter.body | md }}
+{% for sub in area.children %}
+<h3>{{ sub.number }} {{ sub.chapter.title }}</h3>
+{{ sub.chapter.body | md }}
+{% endfor %}
+{% endfor %}
+{% if questions and view.open_questions() %}
+<h2>{{ t("ui_doc_questions") }}</h2>
+<ul>{% for q in view.open_questions() %}<li>{{ q.text }}</li>{% endfor %}</ul>
+{% endif %}
+{% if closing %}<p class="closing">{{ closing }}</p>{% endif %}
+<script src="/static/print.js" defer></script>
+</body>
+</html>

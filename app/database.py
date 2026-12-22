@@ -54,6 +54,15 @@ class Recording(Base):
     analyzed_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     # The lexicon run has read it (REQ-016); set by mark_recording_knowledge_done.
     knowledge_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # REQ-017: "" is a conversation, "ask" waits for the owner's decision until `decide_by` (None: no limit),
+    # "documentation" belongs to `document_id` and is worked in once `documented_at` is set.
+    purpose: Mapped[str] = mapped_column(String(16), default="", server_default="", index=True)
+    decide_by: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    decided_by: Mapped[str] = mapped_column(String(10), default="", server_default="")  # owner, title or timeout
+    decided_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    document_id: Mapped[Optional[int]] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"),
+                                                       nullable=True, index=True)
+    documented_at: Mapped[Optional[dt.datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -304,7 +313,8 @@ class SyncRequest(Base):
 
 
 class AnalysisRun(Base):
-    """One run of the server-side analysis (REQ-007) or of the lexicon (REQ-016). Ids only, no recording content."""
+    """One run of the server-side analysis (REQ-007) or of another routine (REQ-016, REQ-017). Ids only, no
+    recording content."""
     __tablename__ = "analysis_runs"
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     kind: Mapped[str] = mapped_column(String(16), default="analysis", server_default="analysis")
@@ -390,6 +400,55 @@ class KnowledgeCatchupEvent(Base):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     action: Mapped[str] = mapped_column(String(8))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Document(Base):
+    """One documentation (REQ-017, D-091), for example a handover, built from recordings the owner marked."""
+    __tablename__ = "documents"
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    title: Mapped[str] = mapped_column(String(120), unique=True)
+    overview: Mapped[str] = mapped_column(Text, default="", server_default="")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DocumentChapter(Base):
+    """A subject area of a document (no parent) or one of its sub-chapters."""
+    __tablename__ = "document_chapters"
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    parent_id: Mapped[Optional[int]] = mapped_column(ForeignKey("document_chapters.id", ondelete="CASCADE"),
+                                                     nullable=True, index=True)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    title: Mapped[str] = mapped_column(String(120))
+    body: Mapped[str] = mapped_column(Text, default="", server_default="")
+    updated_by: Mapped[str] = mapped_column(String(10), default="claude", server_default="claude")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DocumentChapterSource(Base):
+    """A recording that contributed to a chapter."""
+    __tablename__ = "document_chapter_sources"
+    __table_args__ = (UniqueConstraint("chapter_id", "recording_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    chapter_id: Mapped[int] = mapped_column(ForeignKey("document_chapters.id", ondelete="CASCADE"), index=True)
+    recording_id: Mapped[int] = mapped_column(ForeignKey("recordings.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DocumentQuestion(Base):
+    """Something a document still lacks. Status "deleted" stays, so that it is not asked again (criterion 13)."""
+    __tablename__ = "document_questions"
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    chapter_id: Mapped[Optional[int]] = mapped_column(ForeignKey("document_chapters.id", ondelete="SET NULL"),
+                                                      nullable=True, index=True)
+    text: Mapped[str] = mapped_column(String(500))
+    status: Mapped[str] = mapped_column(String(10), default="open", server_default="open")
+    created_by: Mapped[str] = mapped_column(String(10), default="claude", server_default="claude")
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class ShortName(Base):
@@ -511,6 +570,18 @@ def _migrate_011_analysis_runs_kind(conn):
             "ALTER TABLE IF EXISTS analysis_runs ADD COLUMN IF NOT EXISTS kind VARCHAR(16) NOT NULL DEFAULT 'analysis';"))
 
 
+def _migrate_012_recordings_documentation(conn):
+    # create_all() has made the documents table by now, so the foreign key finds it.
+    if conn.dialect.name == "postgresql":
+        for column in ("purpose VARCHAR(16) NOT NULL DEFAULT ''", "decide_by TIMESTAMP WITH TIME ZONE",
+                       "decided_by VARCHAR(10) NOT NULL DEFAULT ''", "decided_at TIMESTAMP WITH TIME ZONE",
+                       "document_id INTEGER REFERENCES documents (id) ON DELETE SET NULL",
+                       "documented_at TIMESTAMP WITH TIME ZONE"):
+            conn.execute(sqltext(f"ALTER TABLE IF EXISTS recordings ADD COLUMN IF NOT EXISTS {column};"))
+        conn.execute(sqltext("CREATE INDEX IF NOT EXISTS ix_recordings_purpose ON recordings (purpose);"))
+        conn.execute(sqltext("CREATE INDEX IF NOT EXISTS ix_recordings_document_id ON recordings (document_id);"))
+
+
 MIGRATIONS: list = [
     ("001_recordings_discarded_at", _migrate_001_recordings_discarded_at),
     ("002_recordings_analyzed_at", _migrate_002_recordings_analyzed_at),
@@ -523,6 +594,7 @@ MIGRATIONS: list = [
     ("009_person_profiles_agreements", _migrate_009_person_profiles_agreements),
     ("010_recordings_knowledge_at", _migrate_010_recordings_knowledge_at),
     ("011_analysis_runs_kind", _migrate_011_analysis_runs_kind),
+    ("012_recordings_documentation", _migrate_012_recordings_documentation),
 ]
 
 # Advisory lock key: serialises schema setup when several replicas start at

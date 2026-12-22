@@ -9,6 +9,7 @@ import logging
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+import documentation_intake
 import knowledge_service
 import knowledge_tools
 from analysis_service import MAX_ATTEMPTS, Routine, Settings, failed_attempts
@@ -27,7 +28,7 @@ def pick_recordings(session: Session, now: dt.datetime, settings: Settings) -> l
     held = {rec_id for rec_id, count in attempts.items() if count >= MAX_ATTEMPTS}
     new = session.scalars(select(Recording.id).where(
         Recording.discarded_at.is_(None), Recording.analyzed_at.is_not(None), Recording.knowledge_at.is_(None),
-        Recording.started_at >= since).order_by(Recording.started_at, Recording.id)).all()
+        documentation_intake.is_conversation(), documentation_intake.recent(since)).order_by(Recording.started_at, Recording.id)).all()
     ready = [rec_id for rec_id in new if rec_id not in held]
     if not ready and knowledge_service.catchup_running(session):
         older = knowledge_service.catchup_ids(session, since, settings.max_recordings + len(held))

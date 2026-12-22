@@ -8,11 +8,12 @@ import json
 import logging
 import re
 from dataclasses import dataclass, field
-from typing import Callable
+from typing import Callable, Optional
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+import documentation_intake
 import redaction
 from database import Recording, Segment
 from plaud_client import MIN_PLAUSIBLE_START_MS, PlaudAuthError, PlaudClient, PlaudError, PlaudRecording
@@ -160,7 +161,8 @@ def verify_import(session: Session, plaud_id: str, expected_hash: str, expected_
 
 def import_recording(session: Session, client: PlaudClient, item: PlaudRecording,
                      now: dt.datetime, stats: ImportStats, min_named_percent: int = 0,
-                     naming_wait_days: int = 7, privacy: redaction.Settings = redaction.Settings()) -> None:
+                     naming_wait_days: int = 7, privacy: redaction.Settings = redaction.Settings(),
+                     solo_hours: Optional[int] = None) -> None:
     if is_secret(item.title):
         # Marked secret by the owner: not downloaded, not stored, and therefore never deleted at Plaud.
         _note_secret(stats, item, item.start_ms)
@@ -217,7 +219,8 @@ def import_recording(session: Session, client: PlaudClient, item: PlaudRecording
     duration = detail.duration_ms or item.duration_ms
     ended = started + dt.timedelta(milliseconds=duration)
 
-    if not speakers_named_enough(segments, min_named_percent):
+    # With a single speaker there is nobody to tell apart: no waiting for a name (REQ-017, D-091).
+    if not documentation_intake.is_solo(segments) and not speakers_named_enough(segments, min_named_percent):
         named, total = speaker_counts(segments)
         if now - ended < dt.timedelta(days=naming_wait_days):
             # The owner names the speakers in Plaud. After the import the recording is deleted there, so
@@ -269,6 +272,9 @@ def import_recording(session: Session, client: PlaudClient, item: PlaudRecording
         existing.started_at, existing.ended_at, existing.duration_ms = started, ended, duration
         stats.unchanged += 1
 
+    session.flush()
+    current = session.scalar(select(Recording).where(Recording.plaud_id == item.plaud_id))
+    documentation_intake.on_import(session, current, segments, is_new=existing is None, now=now, solo_hours=solo_hours)
     session.commit()
     suspicious = looks_truncated(segments, duration)
     if suspicious:
@@ -292,8 +298,10 @@ def _replace_segments(session: Session, recording_id: int, segments: list[dict])
 
 def run_import(session_factory: Callable[[], Session], client: PlaudClient,
                now_fn: Callable[[], dt.datetime] = now_utc, min_named_percent: int = 0,
-               naming_wait_days: int = 7, privacy: redaction.Settings = redaction.Settings()) -> ImportStats:
-    """Import every recording still at Plaud. A PlaudAuthError aborts the run."""
+               naming_wait_days: int = 7, privacy: redaction.Settings = redaction.Settings(),
+               solo_hours: Optional[int] = None) -> ImportStats:
+    """Import every recording still at Plaud. A PlaudAuthError aborts the run. `solo_hours`: how long a new
+    recording with one speaker waits for the owner's decision (REQ-017), None for not at all."""
     stats = ImportStats()
     items = client.list_recordings()
     # Secret recordings are invisible to the deletion as well: it never touches them at Plaud (D-046).
@@ -302,7 +310,8 @@ def run_import(session_factory: Callable[[], Session], client: PlaudClient,
     for item in items:
         with session_factory() as session:
             try:
-                import_recording(session, client, item, now_fn(), stats, min_named_percent, naming_wait_days, privacy)
+                import_recording(session, client, item, now_fn(), stats, min_named_percent, naming_wait_days, privacy,
+                                 solo_hours)
             except PlaudAuthError:
                 raise
             except PlaudError as exc:

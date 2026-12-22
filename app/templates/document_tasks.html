@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}{{ t("ui_doc_tasks_title") }}{% endblock %}
+{% block content %}
+{# Tasks the analysis made of a recording before it became documentation (REQ-017 criterion 6). #}
+<div class="head" style="margin-top:1.6rem"><h1>{{ t("ui_doc_tasks_title") }}</h1></div>
+{% if tasks %}
+<p class="muted">{{ t("ui_doc_tasks_text") }}</p>
+<form method="post" action="/recordings/{{ rec.id }}/tasks">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <ul class="list">
+    {% for task in tasks %}
+    <li><label class="item"><input type="checkbox" name="todo_id" value="{{ task.id }}">
+      <span class="item-main item-title">{{ task.title }}</span>
+      <span class="pill">{{ t("ui_kind_waiting") if task.kind == "waiting" else t("todo_status_" ~ task.status) }}</span></label></li>
+    {% endfor %}
+  </ul>
+  <div class="actions"><button class="danger" type="submit">{{ t("ui_doc_tasks_drop") }}</button>
+    <a class="btn" href="{{ next_url }}">{{ t("ui_doc_tasks_keep") }}</a></div>
+</form>
+{% else %}
+<div class="card empty">{{ t("ui_doc_tasks_none") }}</div>
+{% endif %}
+{% endblock %}

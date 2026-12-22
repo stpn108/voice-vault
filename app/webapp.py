@@ -36,6 +36,8 @@ import recording_service as svc
 import task_board
 import todo_service as todos
 import briefing_service
+import documentation_intake as intake
+import documentation_service as documentation
 import redaction
 import glossary_admin
 import glossary_service as glossary
@@ -49,7 +51,7 @@ import wipe_service
 import redaction_admin
 from config import Config, load_config
 import plaud_auth
-from database import KnowledgeEntry, PlaudSession, Topic, engine, migrate_schema
+from database import Document, KnowledgeEntry, PlaudSession, Topic, engine, migrate_schema
 from markdown_lite import render_markdown
 from strings import get_text
 from utils import LOCAL_TZ, now_utc, setup_logging
@@ -100,6 +102,7 @@ def load_in_progress(request: Request, session: Session = Depends(get_session)) 
     """Every page shows the owner's tasks in progress as a reminder in the header."""
     if request.method == "GET":
         request.state.in_progress = _in_progress(session)
+        request.state.solo_waiting = intake.waiting_count(session, now_utc())
         request.state.wip_count = todos.counts(session)["in_progress"]
         (request.state.plaud_expiry, request.state.plaud_warn_seconds,
          request.state.plaud_rejected) = plaud_expiry(session, load_config())
@@ -210,7 +213,8 @@ def render(request: Request, cfg: Config, name: str, status_code: int = 200, **c
                    plaud_days_text=(f"{days_left:.1f}".replace(".", ",") if cfg.ui_lang == "de" else f"{days_left:.1f}")
                    if days_left is not None else "",
                    in_progress=getattr(request.state, "in_progress", []),
-                   wip_count=getattr(request.state, "wip_count", 0))
+                   wip_count=getattr(request.state, "wip_count", 0),
+                   solo_waiting=getattr(request.state, "solo_waiting", 0))
     return templates.TemplateResponse(request, name, context, status_code=status_code)
 
 
@@ -275,7 +279,9 @@ def detail(request: Request, recording_id: Annotated[int, PathParam(ge=1, le=MAX
         raise HTTPException(status_code=404, detail="recording not found")
     rec, segments = found
     state = svc.recording_state(rec, now_utc(), _stability(cfg))
-    return render(request, cfg, "detail.html", rec=rec, segments=segments, state=state)
+    return render(request, cfg, "detail.html", rec=rec, segments=segments, state=state,
+                  document=session.get(Document, rec.document_id) if rec.document_id else None,
+                  documents=documentation.list_documents(session), title_max=documentation.TITLE_MAX)
 
 
 @app.post("/recordings/{recording_id}/unanalyze")
@@ -821,6 +827,217 @@ def knowledge_release(request: Request, excluded_id: Annotated[int, PathParam(ge
     if not knowledge.release(session, excluded_id):
         raise HTTPException(status_code=404, detail="unknown title")
     return RedirectResponse("/knowledge?done=released", status_code=303)
+
+
+# --- documentation (REQ-017) ------------------------------------------------------------------
+DocId = Annotated[int, PathParam(ge=1, le=MAX_ID)]
+
+
+def _document_error(cfg: Config, exc: ValueError) -> JSONResponse:
+    text = (get_text("ui_doc_title_taken", cfg.ui_lang, title=exc.title) if isinstance(exc, documentation.TitleTaken)
+            else get_text("ui_doc_invalid", cfg.ui_lang, reason=str(exc)))
+    return JSONResponse({"ok": False, "error": text}, status_code=400)
+
+
+def _change_document(document_id: int, action, anchor: str = "") -> RedirectResponse:
+    """Run one change of the owner and go back to the document."""
+    try:
+        action()
+    except documentation.DocumentError as exc:
+        raise HTTPException(status_code=404 if str(exc).startswith("no ") else 400, detail=str(exc))
+    return RedirectResponse(f"/documents/{document_id}{anchor}", status_code=303)
+
+
+@app.post("/recordings/{recording_id}/documentation")
+def recording_documentation(request: Request, recording_id: DocId, document_id: str = Form("", max_length=10),
+                            title: str = Form("", max_length=documentation.TITLE_MAX), csrf: str = Form(""),
+                            session: Session = Depends(get_session), cfg: Config = Depends(get_config)):
+    """The recording goes into a document (criteria 2 and 6); tasks it already led to are shown next."""
+    require_csrf(request, csrf)
+    if svc.get_detail(session, recording_id) is None:
+        raise HTTPException(status_code=404, detail="recording not found")
+    try:
+        doc = intake.make_documentation(session, now_utc(), recording_id,
+                                        document_id=int(document_id) if document_id.isdecimal() else None,
+                                        title=_redactor(session, cfg).text(title))
+    except intake.IntakeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if documentation.tasks_from(session, recording_id):
+        return RedirectResponse(f"/recordings/{recording_id}/tasks", status_code=303)
+    return RedirectResponse(f"/documents/{doc.id}", status_code=303)
+
+
+@app.post("/recordings/{recording_id}/conversation")
+def recording_conversation(request: Request, recording_id: DocId, csrf: str = Form(""),
+                           session: Session = Depends(get_session)):
+    """"Normal auswerten": the next analysis run takes it."""
+    require_csrf(request, csrf)
+    try:
+        intake.make_conversation(session, now_utc(), recording_id)
+    except intake.IntakeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return RedirectResponse("/documents/waiting" if intake.waiting_count(session, now_utc())
+                            else f"/recordings/{recording_id}", status_code=303)
+
+
+@app.get("/recordings/{recording_id}/tasks", response_class=HTMLResponse)
+def recording_tasks(request: Request, recording_id: DocId, session: Session = Depends(get_session),
+                    cfg: Config = Depends(get_config)):
+    """The unfinished tasks of a recording that became documentation later; none is ticked (criterion 6)."""
+    found = svc.get_detail(session, recording_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail="recording not found")
+    rec = found[0]
+    return render(request, cfg, "document_tasks.html", rec=rec, tasks=documentation.tasks_from(session, recording_id),
+                  next_url=f"/documents/{rec.document_id}" if rec.document_id else f"/recordings/{rec.id}")
+
+
+@app.post("/recordings/{recording_id}/tasks")
+def recording_tasks_drop(request: Request, recording_id: DocId,
+                         todo_id: Annotated[list[int], Form()] = [], csrf: str = Form(""),
+                         session: Session = Depends(get_session), cfg: Config = Depends(get_config)):
+    require_csrf(request, csrf)
+    found = svc.get_detail(session, recording_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail="recording not found")
+    documentation.drop_tasks(session, now_utc(), recording_id, todo_id, get_text("ui_doc_tasks_note", cfg.ui_lang))
+    document_id = found[0].document_id
+    return RedirectResponse(f"/documents/{document_id}" if document_id else f"/recordings/{recording_id}",
+                            status_code=303)
+
+
+@app.get("/documents", response_class=HTMLResponse)
+def documents_page(request: Request, session: Session = Depends(get_session), cfg: Config = Depends(get_config)):
+    return render(request, cfg, "documents.html", rows=documentation.list_documents(session))
+
+
+@app.get("/documents/waiting", response_class=HTMLResponse)
+def documents_waiting(request: Request, session: Session = Depends(get_session), cfg: Config = Depends(get_config)):
+    """The recordings that wait for the owner's decision (criterion 2)."""
+    return render(request, cfg, "documents_waiting.html", rows=intake.waiting(session, now_utc()),
+                  documents=documentation.list_documents(session), title_max=documentation.TITLE_MAX)
+
+
+def _view(session: Session, document_id: int) -> documentation.DocumentView:
+    view = documentation.get_view(session, document_id)
+    if view is None:
+        raise HTTPException(status_code=404, detail="unknown document")
+    return view
+
+
+def _closing_line(cfg: Config) -> str:
+    """Tells the reader that names were replaced on purpose; empty if nothing is replaced (criterion 17)."""
+    return get_text("ui_doc_closing", cfg.ui_lang) if cfg.redact_terms or cfg.redact_key else ""
+
+
+@app.get("/documents/{document_id}", response_class=HTMLResponse)
+def document_page(request: Request, document_id: DocId, session: Session = Depends(get_session),
+                  cfg: Config = Depends(get_config)):
+    view, closing = _view(session, document_id), _closing_line(cfg)
+    return render(request, cfg, "document.html", view=view, map=documentation.map_data(view),
+                  copy_plain=documentation.markdown(view, closing=closing),
+                  copy_questions=documentation.markdown(view, get_text("ui_doc_questions", cfg.ui_lang), closing),
+                  title_max=documentation.TITLE_MAX, overview_max=documentation.OVERVIEW_MAX,
+                  body_max=documentation.BODY_MAX, question_max=documentation.QUESTION_MAX)
+
+
+@app.get("/documents/{document_id}/print", response_class=HTMLResponse)
+def document_print(request: Request, document_id: DocId, questions: str = Query("", max_length=1),
+                   session: Session = Depends(get_session), cfg: Config = Depends(get_config)):
+    return render(request, cfg, "document_print.html", view=_view(session, document_id), questions=questions == "1",
+                  closing=_closing_line(cfg))
+
+
+@app.post("/documents/{document_id}/field")
+def document_field(request: Request, document_id: DocId, field: str = Form(..., max_length=20),
+                   value: str = Form("", max_length=2 * documentation.BODY_MAX), csrf: str = Form(""),
+                   session: Session = Depends(get_session), cfg: Config = Depends(get_config)):
+    """Title or overview, saved when the owner leaves the field (criterion 16)."""
+    require_csrf(request, csrf)
+    change = {"title": documentation.rename, "overview": documentation.set_overview}.get(field)
+    if change is None:
+        raise HTTPException(status_code=400, detail="unknown field")
+    try:
+        change(session, now_utc(), document_id, _redactor(session, cfg).text(value))
+    except documentation.DocumentError as exc:
+        return _document_error(cfg, exc)
+    return JSONResponse({"ok": True})
+
+
+@app.post("/documents/{document_id}/chapters/{chapter_id}/field")
+def chapter_field(request: Request, document_id: DocId, chapter_id: DocId, field: str = Form(..., max_length=20),
+                  value: str = Form("", max_length=2 * documentation.BODY_MAX), csrf: str = Form(""),
+                  session: Session = Depends(get_session), cfg: Config = Depends(get_config)):
+    require_csrf(request, csrf)
+    if field not in ("title", "text"):
+        raise HTTPException(status_code=400, detail="unknown field")
+    try:
+        documentation.update_chapter(session, now_utc(), document_id, chapter_id,
+                                     **{field: _redactor(session, cfg).text(value)})
+    except documentation.DocumentError as exc:
+        return _document_error(cfg, exc)
+    return JSONResponse({"ok": True})
+
+
+@app.post("/documents/{document_id}/chapters")
+def chapter_add(request: Request, document_id: DocId, title: str = Form(..., max_length=documentation.TITLE_MAX),
+                parent_id: int = Form(0, ge=0, le=MAX_ID), csrf: str = Form(""),
+                session: Session = Depends(get_session), cfg: Config = Depends(get_config)):
+    require_csrf(request, csrf)
+    return _change_document(document_id, lambda: documentation.add_chapter(
+        session, now_utc(), document_id, title=_redactor(session, cfg).text(title), parent_id=parent_id or None),
+        "#chapters")
+
+
+@app.post("/documents/{document_id}/chapters/{chapter_id}/move")
+def chapter_move(request: Request, document_id: DocId, chapter_id: DocId, to: str = Form(..., max_length=10),
+                 csrf: str = Form(""), session: Session = Depends(get_session)):
+    """`to`: "up" or "down" among its siblings, or the id of another subject area (0: top level)."""
+    require_csrf(request, csrf)
+    if to in ("up", "down"):
+        def action():
+            documentation.step_chapter(session, now_utc(), document_id, chapter_id, -1 if to == "up" else 1)
+    elif to.isdecimal():
+        def action():
+            documentation.move_chapter(session, now_utc(), document_id, chapter_id, parent_id=int(to) or None)
+    else:
+        raise HTTPException(status_code=400, detail="unknown place")
+    return _change_document(document_id, action, f"#chapter-{chapter_id}")
+
+
+@app.post("/documents/{document_id}/chapters/{chapter_id}/delete")
+def chapter_delete(request: Request, document_id: DocId, chapter_id: DocId, csrf: str = Form(""),
+                   session: Session = Depends(get_session)):
+    require_csrf(request, csrf)
+    return _change_document(document_id, lambda: documentation.delete_chapter(session, now_utc(), document_id,
+                                                                              chapter_id), "#chapters")
+
+
+@app.post("/documents/{document_id}/questions")
+def question_add(request: Request, document_id: DocId, text: str = Form(..., max_length=documentation.QUESTION_MAX),
+                 csrf: str = Form(""), session: Session = Depends(get_session), cfg: Config = Depends(get_config)):
+    require_csrf(request, csrf)
+    return _change_document(document_id, lambda: documentation.add_question(
+        session, now_utc(), document_id, _redactor(session, cfg).text(text), by="owner"), "#questions")
+
+
+@app.post("/documents/{document_id}/questions/{question_id}")
+def question_status(request: Request, document_id: DocId, question_id: DocId, status: str = Form(..., max_length=10),
+                    csrf: str = Form(""), session: Session = Depends(get_session)):
+    require_csrf(request, csrf)
+    return _change_document(document_id, lambda: documentation.set_question_status(
+        session, now_utc(), document_id, question_id, status), "#questions")
+
+
+@app.post("/documents/{document_id}/delete")
+def document_delete(request: Request, document_id: DocId, csrf: str = Form(""),
+                    session: Session = Depends(get_session)):
+    require_csrf(request, csrf)
+    try:
+        documentation.delete_document(session, document_id)
+    except documentation.DocumentError:
+        raise HTTPException(status_code=404, detail="unknown document")
+    return RedirectResponse("/documents", status_code=303)
 
 
 # --- administration (D-034) -------------------------------------------------------------------

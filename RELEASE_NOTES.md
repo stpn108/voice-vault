@@ -2,6 +2,19 @@
 
 User-facing changes, newest first. Rules: `.claude/release-notes.md`.
 
+## v0.69 — 2026-12-22
+
+- **DE:** Neu in der Kopfleiste: „Dokus“. Aus Aufnahmen, in denen nur Du sprichst, baut Claude eine gegliederte Dokumentation, zum Beispiel eine Übergabe, mit Themengebieten, Unterkapiteln, eigener Mindmap und offenen Fragen.
+- **EN:** New in the top bar: "Docs". From recordings in which only you speak, Claude builds a structured documentation, for example a handover, with subject areas, sub-chapters, its own mind map and open questions.
+- **DE:** Nenne die Aufnahme in Plaud „#doku Übergabe CRM“, dann geht sie direkt in diese Dokumentation. Weitere Aufnahmen mit demselben Titel ergänzen sie.
+- **EN:** Name the recording "#doku CRM handover" in Plaud and it goes straight into that documentation. Further recordings with the same title add to it.
+- **DE:** Ohne „#doku“ fragt die App bei Aufnahmen mit nur einer Person nach und wartet bis zu 24 Stunden, bevor sie normal auswertet. Auf einen Sprechernamen wartet sie dort nicht mehr.
+- **EN:** Without "#doku" the app asks about recordings with only one person and waits up to 24 hours before the ordinary analysis. It no longer waits for a speaker name there.
+- **DE:** Auf der Seite jeder Aufnahme gibt es „Als Dokumentation verwenden“, auch nachträglich. Daraus entstandene offene Aufgaben kannst Du dabei verwerfen.
+- **EN:** Every recording's page has "Use as documentation", also later on. You can drop open tasks that came from it in the same step.
+- **DE:** Du kannst jedes Kapitel ändern, verschieben und löschen und die Dokumentation kopieren oder drucken. „[Firma]“ und gekürzte Nachnamen bleiben darin stehen.
+- **EN:** You can change, move and delete every chapter and copy or print the documentation. "[Firma]" and shortened surnames stay in it.
+
 ## v0.68 — 2026-12-10
 
 - **DE:** Neu in der Kopfleiste: „Lexikon“. Claude erklärt dort Fachbegriffe aus Deinen Gesprächen allgemein und ohne Namen, mit dem, was gesagt wurde, und getrennt davon dem, was Claude ergänzt.

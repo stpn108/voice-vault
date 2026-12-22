@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | DRAFT |
+| **Status** | IMPLEMENTED (approved by the owner in chat, 2026-12-22, developer mode) |
 | **Date** | 2026-12-22 |
 | **Requested by** | Dennis Winter |
 | **Implemented in** | — |
@@ -70,8 +70,8 @@ The examples use invented content.
    Given a title that starts with `#doku` (any case, leading spaces allowed), when the recording is imported, then it is
    documentation, also with several speakers, and the text after `#doku` is the title of the document. Titles match
    without regard to case and runs of spaces; an unknown title creates a new document. A title of only `#doku` waits as
-   in criterion 1, without the 24-hour limit, until the owner picks the document. A solo recording with `#doku` is
-   imported without waiting for a speaker name (D-023).
+   in criterion 1, without the 24-hour limit, until the owner picks the document. A solo recording, with
+   or without `#doku`, is imported without waiting for a speaker name (D-023).
    Example: `#doku Übergabe CRM` and later `#Doku übergabe crm` → both in the document "Übergabe CRM".
 
 5. **A rename at Plaud still counts while the recording waits.**
@@ -180,9 +180,9 @@ The examples use invented content.
 
 ## Success metric
 
-- Use: documents with at least two recordings worked in, from the table that links documents and recordings.
-- The question works: share of solo recordings the owner decided on before the time ran out, from the stored decision
-  and its author (`owner`, `title` or `timeout`).
+- Use: documents with at least two recordings worked in, from `recordings.document_id` where `recordings.documented_at` is set.
+- The question works: share of solo recordings the owner decided on before the time ran out, from
+  `recordings.decided_by` (`owner`, `title` or `timeout`).
 - Cost: input and output tokens per document recording where `llm_traces.call_type = 'documentation'`. Expected volume:
   only marked recordings, one run each; no budget in euros is set yet.
 
@@ -191,9 +191,20 @@ The examples use invented content.
 | Date | Question | Answer |
 |------|----------|--------|
 | 2026-12-22 | What if the title is not changed before the next poll? | Solo recordings wait for a decision, 24 hours at most (owner: "schreib REQ-017 so als Entwurf"). |
-| 2026-12-22 | Should every solo recording be imported without waiting for a speaker name, not only `#doku`? Otherwise one that Plaud labels "Speaker 1" is held at Plaud for up to 7 days before the app can ask. | Open. Claude's proposal: yes, a name adds nothing with a single speaker. Changes D-023 and D-024 for these recordings. |
+| 2026-12-22 | Should every solo recording be imported without waiting for a speaker name, not only `#doku`? Otherwise one that Plaud labels "Speaker 1" is held at Plaud for up to 7 days before the app can ask. | Yes: a name adds nothing with a single speaker (Claude's proposal, approved by the owner). Changes D-023 and D-024 for these recordings. |
 | 2026-12-22 | Which company name goes into the copy? | None: the placeholder stays, so that a reader sees the information was handled with care (owner: "Lass Platzhalter drin. Ich will, dass man sieht, dass es nicht, dass das sinnvoll mit den Informationen umgegangen wurde."). |
 
 ## Tests
 
-<Filled in at IMPLEMENTED: test file and test names per criterion.>
+All in `app/tests/`, names `test_req_017_...`:
+
+| Criteria | File |
+|----------|------|
+| 1, 3, 4, 5, 7, and the rules of 2 and 6 | `test_documentation_intake.py` |
+| 8, 9, 10, 12, 18 (Claude's writes), the instructions of 11 and 13 | `test_documentation_run.py` |
+| 10, 11, 13, 15, 16, 17 and the tasks of 6 | `test_documentation_service.py` |
+| 2, 3, 6, 13 to 17, 18 (the owner's writes) | `test_documentation_web.py` |
+| 18 (wipe, cleanup), columns | `test_wipe.py`, `test_redaction.py`, `test_migrations.py` |
+
+The drawing of the mind map, its click and full screen (15) and the copy button (17) were checked once in Chromium, not
+by an automated test. What Claude makes of a real recording is not tested: the runs in the tests are scripted.

@@ -1,4 +1,5 @@
-"""Server-side analysis of new recordings (REQ-007, D-072), and the same loop for the lexicon run (REQ-016).
+"""Server-side analysis of new recordings (REQ-007, D-072), and the same loop for the lexicon run (REQ-016)
+and the documentation run (REQ-017).
 
 Picks the recordings to handle, runs the routine of REQ-006 as a tool loop and records every run and request.
 The model reaches the database only through mcp_tools.call_tool, the function the MCP server uses, so every
@@ -13,6 +14,7 @@ from typing import Callable
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+import documentation_intake
 import mcp_tools
 import redaction
 import recording_service
@@ -35,6 +37,7 @@ class Settings:
     max_recordings: int
     max_requests: int
     privacy: redaction.Settings = redaction.Settings()  # what Claude writes is redacted too (REQ-012, REQ-015)
+    hold_solo: bool = True  # recordings with one speaker wait for the owner's decision (REQ-017)
 
 
 @dataclass
@@ -69,19 +72,16 @@ def failed_attempts(session: Session, now: dt.datetime, kind: str = CALL_TYPE) -
 
 
 def pick_recordings(session: Session, now: dt.datetime, settings: Settings) -> list:
-    """The recordings a run handles, oldest first (criteria 2 and 8)."""
+    """The recordings a run handles, oldest first (criteria 2 and 8). One that waited for the owner's decision
+    (REQ-017) is analysed however old it became meanwhile."""
+    documentation_intake.release_expired(session, now, everything=not settings.hold_solo)
     since = now - dt.timedelta(days=settings.lookback_days)
-    rows, cursor = [], None
-    while True:
-        page = recording_service.list_recordings(session, now, settings.stability_minutes, cursor=cursor,
-                                                 since=since, unanalyzed_only=True)
-        rows += page.rows
-        if not page.next_cursor:
-            break
-        cursor = page.next_cursor
+    rows = session.scalars(select(Recording).where(
+        Recording.discarded_at.is_(None), Recording.analyzed_at.is_(None), documentation_intake.is_conversation(),
+        documentation_intake.recent(since)).order_by(Recording.started_at, Recording.id)).all()
     attempts = failed_attempts(session, now)
-    ready = [r for r in reversed(rows)  # list_recordings is newest first
-             if r.state != recording_service.STATE_WAITING and attempts.get(r.id, 0) < MAX_ATTEMPTS]
+    ready = [r for r in rows if recording_service.recording_state(r, now, settings.stability_minutes)
+             != recording_service.STATE_WAITING and attempts.get(r.id, 0) < MAX_ATTEMPTS]
     skipped = [r.id for r in rows if attempts.get(r.id, 0) >= MAX_ATTEMPTS]
     if skipped:
         log.info("Analysis skips recordings that failed %d times within 24 h ids=%s", MAX_ATTEMPTS, skipped)
@@ -90,7 +90,7 @@ def pick_recordings(session: Session, now: dt.datetime, settings: Settings) -> l
 
 @dataclass(frozen=True)
 class Routine:
-    """What makes a run the analysis (REQ-007) or the lexicon run (REQ-016)."""
+    """What makes a run the analysis (REQ-007), the lexicon (REQ-016) or the documentation run (REQ-017)."""
     kind: str  # analysis_runs.kind and llm_traces.call_type
     system_prompt: str
     toolset: mcp_tools.Toolset

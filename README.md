@@ -138,6 +138,29 @@ SELECT date(ts_utc), call_type, sum(input_tokens), sum(output_tokens) FROM llm_t
 SELECT avg(CASE WHEN n >= 2 THEN 1.0 ELSE 0 END) FROM (SELECT count(*) AS n FROM knowledge_sources GROUP BY entry_id) s;
 ```
 
+## Documentation (REQ-017, D-091)
+
+Recordings in which only one person speaks can become a structured document, for example a handover: `/documents`
+("Dokus") shows overview, chapters on two levels, a mind map drawn from them and open questions. Two ways in:
+
+- Name the recording `#doku <title of the document>` in Plaud. This decides at once, also with several speakers.
+- Otherwise a recording with one speaker label waits up to `SOLO_DECISION_HOURS` (default 24) for a choice on
+  `/documents/waiting`, then it is analysed as usual. Any stored recording can also be turned into documentation on its
+  own page.
+
+A run of its own works one recording at a time into its document, at most `DOCUMENTATION_MAX_REQUESTS` (default 40)
+requests, on `ANALYSIS_MODEL` and `ANALYSIS_EFFORT`. Its instructions are `DOCUMENTATION_PROMPT` in `app/llm_client.py`,
+its tools `app/documentation_tools.py`. It runs whenever `ANTHROPIC_API_KEY` is set; `DOCUMENTATION_ENABLED=false`
+switches it off, and then no recording waits for a choice. `docker-compose.yml` does not pass these three settings to
+the `app` service yet, so in Docker the defaults apply.
+
+```sql
+-- documents with at least two recordings worked in
+SELECT document_id, count(*) FROM recordings WHERE documented_at IS NOT NULL GROUP BY 1 HAVING count(*) >= 2;
+-- who decided about recordings with one speaker
+SELECT decided_by, count(*) FROM recordings WHERE decided_by <> '' GROUP BY 1;
+```
+
 ## Company name and surnames (REQ-012, REQ-015, D-082, D-088, D-089)
 
 Two settings in `.env`, read by `app` and `web`; restart both after a change (`docker compose up -d app web`):

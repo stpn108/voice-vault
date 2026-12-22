@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 import webapp
 import wipe_service
 from database import (AnalysisRun, Digest, ExcludedPerson, GlossaryAlias, GlossarySuggestion, GlossaryTerm,
+                      Document, DocumentChapter, DocumentChapterSource, DocumentQuestion,
                       KnowledgeAlias, KnowledgeCatchupEvent, KnowledgeEntry, KnowledgeExcluded, KnowledgeSource,
                       LlmTrace, MindmapNode, OAuthCode, OAuthToken, PersonMapNode, PersonProfile, PersonTopicHidden,
                       PersonTopicNote, PlaudSession, Recording, Segment, SyncRequest, TextVersion, Todo, TodoEvent,
@@ -19,7 +20,8 @@ T = dt.datetime(2026, 11, 24, 9, 0, tzinfo=dt.timezone.utc)
 
 BUILT_FROM_RECORDINGS = [Todo, TodoLink, TodoEvent, Topic, TopicNote, PersonProfile, PersonTopicNote, PersonTopicHidden,
                          ExcludedPerson, MindmapNode, PersonMapNode, Digest, TextVersion, GlossaryTerm, GlossaryAlias,
-                         GlossarySuggestion, KnowledgeEntry, KnowledgeAlias, KnowledgeSource, KnowledgeExcluded]
+                         GlossarySuggestion, KnowledgeEntry, KnowledgeAlias, KnowledgeSource, KnowledgeExcluded,
+                         Document, DocumentChapter, DocumentChapterSource, DocumentQuestion]
 KEPT = [PlaudSession, OAuthCode, OAuthToken, SyncRequest, AnalysisRun, LlmTrace, KnowledgeCatchupEvent]
 
 
@@ -43,7 +45,17 @@ def _fill(session):
                            created_from_id=first.id)
     session.add_all([term, entry])
     session.flush()
+    doc = Document(title="Übergabe CRM")
+    session.add(doc)
+    session.flush()
+    first.purpose, first.document_id = "documentation", doc.id
+    area = DocumentChapter(document_id=doc.id, title="Abläufe")
+    session.add(area)
+    session.flush()
     session.add_all([
+        DocumentChapter(document_id=doc.id, parent_id=area.id, title="Export"),
+        DocumentChapterSource(chapter_id=area.id, recording_id=first.id),
+        DocumentQuestion(document_id=doc.id, chapter_id=area.id, text="Wer vertritt?"),
         TodoLink(low_id=tasks[0].id, high_id=tasks[1].id),
         TodoEvent(todo_id=tasks[0].id, kind="create", actor="claude"),
         TopicNote(topic_id=topic.id, recording_id=first.id, note="Budget steht"),
@@ -105,9 +117,9 @@ def test_req_011_wipe_keeps_login_and_logs(filled, model):
 def test_req_011_counts_name_what_a_wipe_takes_and_nothing_after_it(filled):
     found = wipe_service.counts(filled)
     shown = {k: found[k] for k in ("recordings", "todos", "topics", "person_profiles", "digests", "glossary_terms",
-                                   "knowledge_entries")}
+                                   "knowledge_entries", "documents")}
     assert shown == {"recordings": 2, "todos": 2, "topics": 1, "person_profiles": 1, "digests": 1, "glossary_terms": 1,
-                     "knowledge_entries": 1}
+                     "knowledge_entries": 1, "documents": 1}
     wipe_service.wipe_all(filled, T)
     assert not any(wipe_service.counts(filled).values())
 

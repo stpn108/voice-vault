@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}{{ t("ui_solo_title") }}{% endblock %}
+{% block crumbs %}
+<nav class="crumbs" aria-label="breadcrumb"><a href="/documents">{{ t("ui_nav_documents") }}</a><span class="sep">/</span><span aria-current="page">{{ t("ui_solo_decide") }}</span></nav>
+{% endblock %}
+{% block content %}
+{# Recordings with one speaker that wait for the owner's decision (REQ-017 criterion 2). #}
+<div class="head"><h1>{{ t("ui_solo_title") }}</h1></div>
+{% if rows %}
+<p class="muted">{{ t("ui_solo_text") }}</p>
+{% for row in rows %}
+{% set rec = row.recording %}
+<div class="card" data-solo="{{ rec.id }}">
+  <div style="display:flex;gap:.8rem;align-items:baseline;flex-wrap:wrap;margin-bottom:.8rem">
+    <a class="item-title" href="/recordings/{{ rec.id }}">{{ rec.title or t("ui_untitled") }}</a>
+    <span class="muted" style="font-size:.85rem">{{ rec.started_at | localtime }} · {{ rec.duration_ms | hms }}</span>
+    <span class="pill">{{ t("ui_solo_left", hours=row.hours_left) if row.hours_left else t("ui_solo_no_limit") }}</span>
+  </div>
+  {% include "_document_pick.html" %}
+  <form method="post" action="/recordings/{{ rec.id }}/conversation" style="margin-top:.8rem">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit">{{ t("ui_solo_conversation") }}</button>
+  </form>
+</div>
+{% endfor %}
+{% else %}
+<div class="card empty">{{ t("ui_solo_none") }}</div>
+{% endif %}
+{% endblock %}

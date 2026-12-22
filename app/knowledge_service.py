@@ -14,6 +14,7 @@ from typing import Optional
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+import documentation_intake
 import todo_service as todos
 from database import (KnowledgeAlias, KnowledgeCatchupEvent, KnowledgeEntry, KnowledgeExcluded, KnowledgeSource,
                       PersonProfile, Recording, ShortName, TextVersion)
@@ -486,7 +487,7 @@ def set_catchup(session: Session, now: dt.datetime, action: str) -> bool:
 
 def _older_unread(lookback_start: dt.datetime):
     return (Recording.discarded_at.is_(None), Recording.knowledge_at.is_(None),
-            Recording.started_at < lookback_start)
+            Recording.started_at < lookback_start, documentation_intake.is_conversation())
 
 
 def catchup_ids(session: Session, lookback_start: dt.datetime, limit: int) -> list:

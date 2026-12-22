@@ -12,8 +12,8 @@ from sqlalchemy import delete, func, select, text as sqltext, update
 from sqlalchemy.orm import Session
 
 import redaction
-from database import (Digest, ExcludedPerson, GlossaryAlias, GlossarySuggestion, GlossaryTerm, KnowledgeAlias,
-                      KnowledgeEntry, KnowledgeExcluded, PersonMapNode, PersonProfile, PersonTopicHidden,
+from database import (Digest, Document, DocumentChapter, DocumentQuestion, ExcludedPerson, GlossaryAlias,
+                      GlossarySuggestion, GlossaryTerm, KnowledgeAlias, KnowledgeEntry, KnowledgeExcluded, PersonMapNode, PersonProfile, PersonTopicHidden,
                       PersonTopicNote, Recording, Segment, ShortName, TextVersion, Todo, TodoEvent, Topic, TopicNote)
 
 log = logging.getLogger(__name__)
@@ -21,11 +21,12 @@ log = logging.getLogger(__name__)
 TEXT, NAME, NAMES, KEY, JSON = "text", "name", "names", "key", "json"
 # Shown in this order on the confirmation page; the keys are the string suffixes in strings.py.
 TABLES = ("people", "recordings", "segments", "todos", "todo_events", "topics", "topic_notes", "person_profiles",
-          "person_notes", "excluded_people", "digests", "text_versions", "glossary", "knowledge")
+          "person_notes", "excluded_people", "digests", "text_versions", "glossary", "knowledge", "documents")
 VACUUMED = ("short_names", "recordings", "segments", "todos", "todo_events", "topics", "topic_notes",
             "person_profiles", "person_topic_notes", "person_topic_hidden", "person_map_nodes", "excluded_people",
             "digests", "text_versions", "glossary_terms", "glossary_aliases", "glossary_suggestions",
-            "knowledge_entries", "knowledge_aliases", "knowledge_excluded")
+            "knowledge_entries", "knowledge_aliases", "knowledge_excluded", "documents", "document_chapters",
+            "document_questions")
 
 
 def _key_name(key: str) -> str:
@@ -103,11 +104,12 @@ class _Run:
             self.session.execute(delete(model).where(model.id.in_(gone)))
         self.counts[label] += len(updates) + len(gone)
 
-    def topics(self) -> None:
-        """Topic names are unique and tasks hang on them: a name that is taken gets " (2)", nothing is deleted."""
-        rows = self.session.execute(select(Topic.id, Topic.name)).all()
+    def unique_names(self, label: str, model, column: str) -> None:
+        """Topic names and document titles are unique and other rows hang on them: a name that is taken gets
+        " (2)", nothing is deleted."""
+        rows = self.session.execute(select(model.id, getattr(model, column))).all()
         names = {name.lower() for _, name in rows}
-        for topic_id, name in rows:
+        for row_id, name in rows:
             new = self.change(TEXT, name)
             if new == name:
                 continue
@@ -115,8 +117,8 @@ class _Run:
             while candidate.lower() in names:
                 candidate, number = f"{new} ({number})", number + 1
             names.add(candidate.lower())
-            self.session.execute(update(Topic).where(Topic.id == topic_id).values(name=candidate))
-            self.counts["topics"] += 1
+            self.session.execute(update(model).where(model.id == row_id).values({column: candidate}))
+            self.counts[label] += 1
 
     def glossary(self) -> None:
         """A term with the company name goes with its aliases; a term with a shortened name keeps the short form
@@ -183,7 +185,7 @@ def cleanup(session: Session, privacy: redaction.Settings, apply: bool) -> dict:
     run.rewrite("segments", Segment, {"speaker": NAME, "text": TEXT})
     run.rewrite("todos", Todo, {"title": TEXT, "detail": TEXT, "people": NAMES})
     run.rewrite("todo_events", TodoEvent, {"note": TEXT, "before_json": JSON, "after_json": JSON})
-    run.topics()
+    run.unique_names("topics", Topic, "name")
     run.rewrite("topic_notes", TopicNote, {"note": TEXT})
     run.rewrite("person_profiles", PersonProfile, {"name": NAME, "role": TEXT, "current_work": TEXT,
                                                    "next_points": TEXT, "agreements": TEXT}, unique=("name",))
@@ -195,6 +197,10 @@ def cleanup(session: Session, privacy: redaction.Settings, apply: bool) -> dict:
     run.rewrite("text_versions", TextVersion, {"body": TEXT})
     run.glossary()
     run.knowledge()
+    run.unique_names("documents", Document, "title")
+    run.rewrite("documents", Document, {"overview": TEXT})
+    run.rewrite("documents", DocumentChapter, {"title": TEXT, "body": TEXT})
+    run.rewrite("documents", DocumentQuestion, {"text": TEXT})
     counts = {label: run.counts[label] for label in TABLES}
     if not apply:
         session.rollback()

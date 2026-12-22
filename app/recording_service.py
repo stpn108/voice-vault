@@ -13,6 +13,7 @@ from typing import Optional
 from sqlalchemy import and_, exists, or_, select
 from sqlalchemy.orm import Session
 
+import documentation_intake
 import glossary_service as glossary
 from database import Recording, Segment, SyncRequest
 from utils import as_utc
@@ -124,7 +125,7 @@ def list_recordings(session: Session, now: dt.datetime, stability_minutes: int,
     limit = min(max(limit, 1), PAGE_SIZE)
     stmt = select(Recording).where(_visible())
     if unanalyzed_only:
-        stmt = stmt.where(Recording.analyzed_at.is_(None))
+        stmt = stmt.where(Recording.analyzed_at.is_(None), documentation_intake.is_conversation())  # REQ-017
     if since is not None:
         stmt = stmt.where(Recording.started_at >= as_utc(since))
     if until is not None:

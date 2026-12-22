@@ -152,3 +152,11 @@ def test_req_016_new_columns_have_their_migrations(migration, model, column):
     import database
     assert migration in [name for name, _ in database.MIGRATIONS]
     assert column in getattr(database, model).__table__.c
+
+
+@pytest.mark.parametrize("column", ["purpose", "decide_by", "decided_by", "decided_at", "document_id", "documented_at"])
+def test_req_017_new_columns_have_their_migration(column):
+    import inspect
+    import database
+    source = inspect.getsource(dict(database.MIGRATIONS)["012_recordings_documentation"])
+    assert f'"{column} ' in source and column in database.Recording.__table__.c

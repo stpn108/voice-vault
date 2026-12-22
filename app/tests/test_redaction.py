@@ -19,8 +19,8 @@ import redaction
 import redaction_admin
 import todo_service as svc
 import webapp
-from database import (Base, ExcludedPerson, GlossaryAlias, GlossarySuggestion, GlossaryTerm, KnowledgeAlias,
-                      KnowledgeEntry, KnowledgeExcluded, PersonMapNode, PersonProfile, PersonTopicHidden,
+from database import (Base, Document, DocumentChapter, DocumentQuestion, ExcludedPerson, GlossaryAlias,
+                      GlossarySuggestion, GlossaryTerm, KnowledgeAlias, KnowledgeEntry, KnowledgeExcluded, PersonMapNode, PersonProfile, PersonTopicHidden,
                       PersonTopicNote, Recording, Segment, ShortName, Todo, TodoEvent, Topic)
 from import_service import ImportStats, import_recording, run_import, speakers_named_enough
 from llm_client import SYSTEM_PROMPT
@@ -389,6 +389,23 @@ def test_req_016_the_cleanup_rewrites_the_lexicon_and_deletes_no_entry(session_f
             ("Bei [Firma] das zentrale System", "Frau B. erklärte es", "Auch [Firma] nutzt eins")
         assert s.scalars(select(KnowledgeAlias.alias)).all() == ["[Firma] Kernbank"]
         assert s.scalars(select(KnowledgeExcluded.title)).all() == ["[Firma] Intern"]
+
+
+def test_req_017_the_cleanup_rewrites_documents_and_deletes_none(session_factory, old_data):
+    with session_factory() as s:
+        docs = [Document(title="Mühlental Bank Übergabe", overview="Von Anna Becker"), Document(title="MTB Übergabe")]
+        s.add_all(docs)
+        s.flush()
+        s.add_all([DocumentChapter(document_id=docs[0].id, title="MTB", body="Fragt Anna Becker"),
+                   DocumentQuestion(document_id=docs[0].id, text="Was macht MTB?")])
+        s.commit()
+    with session_factory() as s:
+        assert redaction_admin.cleanup(s, BOTH, apply=True)["documents"] == 5  # overview and title apart
+    with session_factory() as s:
+        assert sorted(s.scalars(select(Document.title))) == ["[Firma] Übergabe", "[Firma] Übergabe (2)"]
+        assert s.get(Document, 1).overview == "Von Anna B."
+        assert s.execute(select(DocumentChapter.title, DocumentChapter.body)).one() == ("[Firma]", "Fragt Anna B.")
+        assert s.scalars(select(DocumentQuestion.text)).one() == "Was macht [Firma]?"
 
 
 def test_req_015_an_excluded_person_stays_excluded_after_the_cleanup(session_factory, old_data):

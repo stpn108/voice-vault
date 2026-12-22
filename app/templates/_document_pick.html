@@ -1,0 +1,11 @@
+{# Which document a recording goes into (REQ-017): an existing one or a new title. Needs `rec` and `documents`. #}
+<form method="post" action="/recordings/{{ rec.id }}/documentation" style="display:flex;gap:.6rem;flex-wrap:wrap;align-items:flex-end">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% if documents %}
+  <label class="field" style="flex:1 1 13rem;margin:0"><span>{{ t("ui_doc_pick") }}</span>
+    <select name="document_id"><option value="">{{ t("ui_doc_pick_none") }}</option>{% for row in documents %}<option value="{{ row.document.id }}">{{ row.document.title }}</option>{% endfor %}</select></label>
+  {% endif %}
+  <label class="field" style="flex:1 1 17rem;margin:0"><span>{{ t("ui_doc_new") }}</span>
+    <input type="text" name="title" maxlength="{{ title_max }}"{% if not documents %} required{% endif %}></label>
+  <button class="primary" type="submit">{{ t("ui_doc_use") }}</button>
+</form>

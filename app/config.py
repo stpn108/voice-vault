@@ -119,6 +119,9 @@ class Config:
     knowledge_enabled: bool = True  # the lexicon run (REQ-016) when an API key is set
     knowledge_max_recordings: int = 5
     knowledge_max_requests: int = 20
+    documentation_enabled: bool = True  # the documentation run (REQ-017) when an API key is set
+    documentation_max_requests: int = 40
+    solo_decision_hours: int = 24
 
 
 def load_config() -> Config:
@@ -164,4 +167,7 @@ def load_config() -> Config:
         knowledge_enabled=_bool("KNOWLEDGE_ENABLED", True),
         knowledge_max_recordings=_int("KNOWLEDGE_MAX_RECORDINGS", 5, 1, 20),
         knowledge_max_requests=_int("KNOWLEDGE_MAX_REQUESTS", 20, 1, 200),
+        documentation_enabled=_bool("DOCUMENTATION_ENABLED", True),
+        documentation_max_requests=_int("DOCUMENTATION_MAX_REQUESTS", 40, 1, 200),
+        solo_decision_hours=_int("SOLO_DECISION_HOURS", 24, 1),
     )

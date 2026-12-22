@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% set doc = view.document %}
+{% block title %}{{ doc.title }}{% endblock %}
+{% block crumbs %}
+<nav class="crumbs" aria-label="breadcrumb"><a href="/documents">{{ t("ui_nav_documents") }}</a><span class="sep">/</span><span aria-current="page">{{ doc.title }}</span></nav>
+{% endblock %}
+{% macro post(action, label, name="", value="", confirm="", cls="small") %}
+<form class="inline" method="post" action="/documents/{{ doc.id }}/{{ action }}"{% if confirm %} data-confirm="{{ confirm }}"{% endif %}>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <button class="{{ cls }}" type="submit"{% if name %} name="{{ name }}" value="{{ value }}"{% endif %}>{{ label }}</button>
+</form>
+{% endmacro %}
+{% macro chapter(row, sub) %}
+<section id="chapter-{{ row.chapter.id }}" class="card" style="scroll-margin-top:4.5rem{% if sub %};margin-left:1.4rem{% endif %}">
+  <{{ "h4" if sub else "h3" }} style="margin:0 0 .5rem;font-size:{{ '1.02rem' if sub else '1.2rem' }}">{{ row.number }} {{ row.chapter.title }}</{{ "h4" if sub else "h3" }}>
+  {% if row.chapter.body %}<div class="prose">{{ row.chapter.body | md }}</div>{% endif %}
+  {% if row.sources %}<p class="muted" style="font-size:.8rem;margin:.6rem 0 0">{{ t("ui_doc_from") }} {% for rec in row.sources %}{% if rec.discarded_at %}{{ t("ui_knowledge_discarded") }}{% else %}<a href="/recordings/{{ rec.id }}">{{ rec.started_at | localtime }}</a>{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+  <details data-autosave="/documents/{{ doc.id }}/chapters/{{ row.chapter.id }}/field" data-csrf="{{ csrf }}" data-saved="{{ t('ui_saved') }}" data-failed="{{ t('ui_save_failed') }}" style="margin-top:.6rem">
+    <summary class="muted" style="font-size:.85rem;cursor:pointer">{{ t("ui_doc_edit") }} <span class="save-state" data-save-state></span></summary>
+    <label class="field" style="margin-top:.6rem"><span>{{ t("ui_doc_title") }}</span><input type="text" data-field="title" maxlength="{{ title_max }}" value="{{ row.chapter.title }}"></label>
+    <label class="field"><span>{{ t("ui_doc_body") }}</span><textarea data-field="text" rows="10" maxlength="{{ body_max }}">{{ row.chapter.body }}</textarea></label>
+    <div style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center">
+      {{ post("chapters/%d/move" % row.chapter.id, t("ui_doc_up"), "to", "up") }}
+      {{ post("chapters/%d/move" % row.chapter.id, t("ui_doc_down"), "to", "down") }}
+      {% if not row.children %}
+      <form class="inline" method="post" action="/documents/{{ doc.id }}/chapters/{{ row.chapter.id }}/move">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <select name="to" aria-label="{{ t('ui_doc_parent') }}"><option value="0">{{ t("ui_doc_top") }}</option>{% for area in view.areas if area.chapter.id != row.chapter.id %}<option value="{{ area.chapter.id }}"{% if area.chapter.id == row.chapter.parent_id %} selected{% endif %}>{{ area.chapter.title }}</option>{% endfor %}</select>
+        <button class="small" type="submit">{{ t("ui_doc_move") }}</button>
+      </form>
+      {% endif %}
+      {{ post("chapters/%d/delete" % row.chapter.id, t("ui_doc_delete_chapter"), confirm=t("ui_doc_delete_chapter_confirm", title=row.chapter.title), cls="small danger") }}
+    </div>
+  </details>
+</section>
+{% endmacro %}
+{% block content %}
+{# One documentation (REQ-017 criteria 14 to 17). The mind map is drawn from the chapters by document.js. #}
+<div class="head"><h1>{{ doc.title }}</h1>
+  <form method="get" action="/documents/{{ doc.id }}/print" target="_blank" style="display:flex;gap:.6rem;align-items:center;flex-wrap:wrap" data-handover>
+    <label style="display:flex;gap:.4rem;align-items:center;font-size:.9rem"><input type="checkbox" name="questions" value="1"> {{ t("ui_doc_with_questions") }}</label>
+    <button type="button" data-copy-document data-done="{{ t('ui_doc_copied') }}" hidden>{{ t("ui_doc_copy") }}</button>
+    <button type="submit">{{ t("ui_doc_print") }}</button>
+  </form>
+</div>
+<p class="muted" style="font-size:.85rem;margin-top:-.6rem">{{ t("ui_doc_changed", when=doc.updated_at | localtime) }}</p>
+<div data-copy-fallback hidden><p class="notice">{{ t("ui_doc_copy_failed") }}</p><textarea rows="12" readonly></textarea></div>
+<script type="application/json" id="document-data">{{ {"map": map, "plain": copy_plain, "questions": copy_questions} | tojson }}</script>
+{% if view.pending %}<p class="notice">{{ t("ui_doc_pending", count=view.pending) }}</p>{% endif %}
+
+<h2>{{ t("ui_doc_overview") }}</h2>
+<div class="card">
+  {% if doc.overview %}<div class="prose">{{ doc.overview | md }}</div>{% endif %}
+  <details data-autosave="/documents/{{ doc.id }}/field" data-csrf="{{ csrf }}" data-saved="{{ t('ui_saved') }}" data-failed="{{ t('ui_save_failed') }}">
+    <summary class="muted" style="font-size:.85rem;cursor:pointer">{{ t("ui_doc_edit") }} <span class="save-state" data-save-state></span></summary>
+    <p class="muted" style="font-size:.85rem">{{ t("ui_doc_edit_hint") }}</p>
+    <label class="field"><span>{{ t("ui_doc_title") }}</span><input type="text" data-field="title" maxlength="{{ title_max }}" value="{{ doc.title }}"></label>
+    <label class="field"><span>{{ t("ui_doc_overview") }}</span><textarea data-field="overview" rows="5" maxlength="{{ overview_max }}">{{ doc.overview }}</textarea></label>
+  </details>
+</div>
+
+{% if view.areas %}
+<h2>{{ t("ui_doc_map") }}</h2>
+<div class="card graph-wrap" data-map-wrap>
+  <div id="graph" role="img" aria-label="{{ t('ui_doc_map') }}" style="height:min(60vh,34rem)"></div>
+  <div class="graph-tools">
+    <button type="button" data-zoom="in" title="{{ t('ui_graph_zoom_in') }}" aria-label="{{ t('ui_graph_zoom_in') }}">+</button>
+    <button type="button" data-zoom="out" title="{{ t('ui_graph_zoom_out') }}" aria-label="{{ t('ui_graph_zoom_out') }}">−</button>
+    <button type="button" data-zoom="fit" title="{{ t('ui_graph_fit') }}" aria-label="{{ t('ui_graph_fit') }}">⤢</button>
+    <button type="button" data-fullscreen aria-pressed="false" title="{{ t('ui_graph_fullscreen') }}" aria-label="{{ t('ui_graph_fullscreen') }}">⛶</button>
+  </div>
+</div>
+<p class="muted" style="font-size:.85rem">{{ t("ui_doc_map_hint") }}</p>
+
+<h2>{{ t("ui_doc_contents") }}</h2>
+<nav class="card" aria-label="{{ t('ui_doc_contents') }}">
+  {% for row in view.chapters() %}<div{% if row.chapter.parent_id %} style="margin-left:1.4rem"{% endif %}><a href="#chapter-{{ row.chapter.id }}">{{ row.number }} {{ row.chapter.title }}</a></div>{% endfor %}
+</nav>
+{% endif %}
+
+<div id="chapters" style="scroll-margin-top:4.5rem">
+{% for area in view.areas %}{{ chapter(area, false) }}{% for sub in area.children %}{{ chapter(sub, true) }}{% endfor %}{% else %}<div class="card empty">{{ t("ui_doc_no_chapters") }}</div>{% endfor %}
+</div>
+<details class="card"><summary><strong>{{ t("ui_doc_add_chapter") }}</strong></summary>
+  <form method="post" action="/documents/{{ doc.id }}/chapters" style="display:flex;gap:.6rem;flex-wrap:wrap;align-items:flex-end;margin-top:.8rem">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field" style="flex:1 1 16rem;margin:0"><span>{{ t("ui_doc_title") }}</span><input type="text" name="title" maxlength="{{ title_max }}" required></label>
+    <label class="field" style="flex:1 1 13rem;margin:0"><span>{{ t("ui_doc_parent") }}</span><select name="parent_id"><option value="0">{{ t("ui_doc_top") }}</option>{% for area in view.areas %}<option value="{{ area.chapter.id }}">{{ area.chapter.title }}</option>{% endfor %}</select></label>
+    <button type="submit">{{ t("ui_doc_add_chapter") }}</button>
+  </form>
+</details>
+
+<h2 id="questions" style="scroll-margin-top:4.5rem">{{ t("ui_doc_questions") }}</h2>
+{% if view.open_questions() %}
+<p class="muted" style="font-size:.85rem;margin-top:-.2rem">{{ t("ui_doc_questions_hint") }}</p>
+<ul class="list">
+  {% for q in view.open_questions() %}
+  <li><div class="item" style="cursor:default"><div class="item-main">{{ q.text }}{% for row in view.chapters() if row.chapter.id == q.chapter_id %} <a class="muted" style="font-size:.82rem" href="#chapter-{{ q.chapter_id }}">{{ row.chapter.title }}</a>{% endfor %}</div>
+    {{ post("questions/%d" % q.id, t("ui_doc_question_close"), "status", "closed") }}
+    {{ post("questions/%d" % q.id, t("ui_doc_question_delete"), "status", "deleted", cls="ghost") }}</div></li>
+  {% endfor %}
+</ul>
+{% else %}<div class="card empty">{{ t("ui_doc_questions_none") }}</div>{% endif %}
+<form method="post" action="/documents/{{ doc.id }}/questions" style="display:flex;gap:.5rem;margin-bottom:1rem">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="text" name="text" maxlength="{{ question_max }}" required placeholder="{{ t('ui_doc_question_new') }}" aria-label="{{ t('ui_doc_question_new') }}" style="flex:1">
+  <button type="submit">+</button>
+</form>
+{% set closed = view.questions | selectattr("status", "equalto", "closed") | list %}
+{% if closed %}
+<details class="card"><summary>{{ t("ui_doc_questions_closed") }} ({{ closed | length }})</summary>
+  <ul>{% for q in closed %}<li>{{ q.text }} {{ post("questions/%d" % q.id, t("ui_doc_question_reopen"), "status", "open", cls="ghost") }}</li>{% endfor %}</ul>
+</details>
+{% endif %}
+
+<h2>{{ t("ui_doc_recordings") }}</h2>
+<ul>
+  {% for rec in view.recordings %}
+  <li>{% if rec.discarded_at %}{{ rec.started_at | localtime }} · <span class="muted">{{ t("ui_knowledge_discarded") }}</span>{% else %}<a href="/recordings/{{ rec.id }}">{{ rec.started_at | localtime }} · {{ rec.title or t("ui_untitled") }}</a>{% if not rec.documented_at %} <span class="muted">{{ t("ui_doc_in_pending") }}</span>{% endif %}{% endif %}</li>
+  {% endfor %}
+</ul>
+<div class="actions">{{ post("delete", t("ui_doc_delete"), confirm=t("ui_doc_delete_confirm", title=doc.title), cls="danger") }}</div>
+{% if view.areas %}<script src="/static/vendor/cytoscape-3.30.2.min.js" defer></script>{% endif %}
+<script src="/static/document.js" defer></script>
+<script src="/static/confirm.js" defer></script>
+{% endblock %}

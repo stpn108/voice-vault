@@ -9,6 +9,7 @@
   <span class="pill state-{{ state }}">{{ t("state_" ~ state) }}</span>
 </div>
 <p class="sub">{{ rec.started_at | localtime }} · {{ rec.duration_ms | hms }}</p>
+{% include "_recording_purpose.html" %}
 <h2>{{ t("ui_summary") }}</h2>
 <div class="card prose">{{ rec.summary | md }}</div>
 <h2>{{ t("ui_transcript") }}</h2>
@@ -22,7 +23,7 @@
 {% endfor %}
 </div>
 <p class="actions"><a class="btn" href="/recordings/{{ rec.id }}/discard">{{ t("ui_discard") }}</a>
-{% if rec.analyzed_at %}
+{% if rec.analyzed_at and rec.purpose != 'documentation' %}
   <form class="inline" method="post" action="/recordings/{{ rec.id }}/unanalyze">
     <input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit">{{ t("ui_unanalyze") }}</button>
   </form>
